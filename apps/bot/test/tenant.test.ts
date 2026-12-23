@@ -378,10 +378,20 @@ describe("Tenant durable behavior", () => {
     }),
   );
   test(
-    "a healthy duplicate waits beyond 500ms and returns the committed public response",
+    "a healthy duplicate waits beyond 500ms without polling and returns the committed public response",
     Effect.gen(function* () {
       const fixture = yield* tenantFixture();
-      const tenant = yield* fixture.construct();
+      let reads = 0;
+
+      const tenant = yield* fixture.construct("first", fixture.source.data, {
+        ...fixture.store,
+        read: Effect.suspend(() => {
+          reads++;
+
+          return fixture.store.read;
+        }),
+      });
+
       const entered = yield* Deferred.make<void>();
       fixture.source.respond(() =>
         Deferred.succeed(entered, undefined).pipe(
@@ -408,8 +418,8 @@ describe("Tenant durable behavior", () => {
       expect(fixture.snapshot().works.work?.kind).toBe("computing");
       yield* TestClock.adjust(600);
       const result = yield* Fiber.join(first);
-      yield* TestClock.adjust(25);
       expect(yield* Fiber.join(duplicate)).toEqual(result);
+      expect(reads).toBe(2);
       expect(result.data.flags).toBe(0);
       expect(fixture.source.calls).toHaveLength(1);
     }),

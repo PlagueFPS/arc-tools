@@ -113,6 +113,9 @@ export const makeTenant = Effect.fnUntraced(function* (options: {
     { readonly claim: Claim; readonly done: Deferred.Deferred<void> }
   >();
 
+  /** Discord requests this activation is answering, so a duplicate can wait for the answer. */
+  const answering = new Map<string, Deferred.Deferred<void>>();
+
   const claim = (
     state: TenantState,
     now: number,
@@ -607,6 +610,47 @@ export const makeTenant = Effect.fnUntraced(function* (options: {
     return { kind: result.kind } satisfies Admission;
   });
 
+  const answerDiscord = Effect.fnUntraced(function* (
+    work: Extract<Work, { transport: "discord"; kind: "computing" }>,
+  ) {
+    const reply = yield* computeText(work);
+    const now = yield* Clock.currentTimeMillis;
+
+    return yield* store.update((state) => {
+      const latest = state.works[work.id];
+
+      if (latest?.transport === "discord" && latest.kind === "terminal")
+        return { response: latest.response, code: "recorded" as const };
+
+      if (!matches(latest, work)) return null;
+
+      const response =
+        now >= work.claim.until
+          ? failure()
+          : discordResponse(reply.text, reply.failed);
+
+      state.works[work.id] = stopDiscord(work, response);
+
+      return {
+        response,
+        code: now >= work.claim.until ? ("timeout" as const) : reply.code,
+      };
+    });
+  });
+
+  /** Waits for the answer in progress. An unknown owner means it is just starting or was interrupted. */
+  const awaitAnswer = (id: string, remaining: number) =>
+    Option.fromNullishOr(answering.get(id)).pipe(
+      Option.match({
+        onNone: () => Effect.sleep(25),
+        onSome: (answered) =>
+          Deferred.await(answered).pipe(
+            Effect.timeoutOption(Math.max(1, remaining)),
+            Effect.asVoid,
+          ),
+      }),
+    );
+
   const respondDiscord = Effect.fn("Tenant.respondDiscord")(function* (
     input: DiscordReceipt,
   ) {
@@ -630,29 +674,16 @@ export const makeTenant = Effect.fnUntraced(function* (options: {
     }
 
     if (result.kind === "accepted") {
-      const reply = yield* computeText(work);
-      const now = yield* Clock.currentTimeMillis;
+      const answered = yield* Deferred.make<void>();
+      answering.set(work.id, answered);
 
-      const committed = yield* store.update((state) => {
-        const latest = state.works[work.id];
-
-        if (latest?.transport === "discord" && latest.kind === "terminal")
-          return { response: latest.response, code: "recorded" as const };
-
-        if (!matches(latest, work)) return null;
-
-        const response =
-          now >= work.claim.until
-            ? failure()
-            : discordResponse(reply.text, reply.failed);
-
-        state.works[work.id] = stopDiscord(work, response);
-
-        return {
-          response,
-          code: now >= work.claim.until ? ("timeout" as const) : reply.code,
-        };
-      });
+      const committed = yield* answerDiscord(work).pipe(
+        Effect.ensuring(
+          Effect.sync(() => answering.delete(work.id)).pipe(
+            Effect.andThen(Deferred.succeed(answered, undefined)),
+          ),
+        ),
+      );
 
       if (committed) {
         yield* decision("committed", committed.code);
@@ -713,7 +744,7 @@ export const makeTenant = Effect.fnUntraced(function* (options: {
         return response;
       }
 
-      yield* Effect.sleep(25);
+      yield* awaitAnswer(work.id, current.claim.until - now);
     }
 
     yield* decision("uncommitted", "wait-limit");
