@@ -6,7 +6,7 @@ import type { EnvironmentConfig } from "../../apps/bot/src/config.js";
 import type {
   TenantBoundaryObserver,
   TenantTrace,
-} from "../../apps/bot/src/tenant-diagnostics.js";
+} from "../../apps/bot/src/tenant/diagnostics.js";
 import { CacheSource } from "../../packages/arc-data/src/cloudflare.js";
 import { journeyUrl } from "./fixture-routing.js";
 import { MetaforgeWorker } from "./metaforge.js";

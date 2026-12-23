@@ -15,9 +15,9 @@ import {
   Record as Rec,
 } from "effect";
 
-import { WorkId } from "./contracts.js";
-import { DiscordResponse } from "./presentation.js";
-import { Invocation } from "./tenant-contracts.js";
+import { WorkId } from "../contracts.js";
+import { DiscordResponse } from "../presentation.js";
+import { Invocation } from "./contracts.js";
 
 export const tenantPolicy = {
   retained: 1024,

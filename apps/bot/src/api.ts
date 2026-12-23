@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 
-import { operatorErrors } from "./operator-errors.js";
+import { operatorErrors } from "./operator/errors.js";
 
 export class BotApi extends HttpApi.make("arc-tools").add(
   HttpApiGroup.make("health").add(

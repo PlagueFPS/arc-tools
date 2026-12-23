@@ -4,7 +4,10 @@ import * as Test from "@alchemy.run/test/Bun";
 import { Effect, Layer, Result, String as Str } from "effect";
 import { HttpServerRequest } from "effect/http";
 
-import { OperatorBodyTooLarge, readOperatorBody } from "../src/operator.js";
+import {
+  OperatorBodyTooLarge,
+  readOperatorBody,
+} from "../src/operator/handlers.js";
 
 const { test } = Test.make({ providers: Layer.empty });
 

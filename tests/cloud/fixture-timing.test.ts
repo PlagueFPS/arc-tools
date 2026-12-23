@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 
 import { Schema, String as Str } from "effect";
 
-import { Work } from "../../apps/bot/src/tenant-state.js";
+import { Work } from "../../apps/bot/src/tenant/state.js";
 import {
   hasUsefulNativeSchedule,
   immutableWork,

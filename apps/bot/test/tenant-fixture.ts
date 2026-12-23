@@ -21,18 +21,15 @@ import {
   String as Str,
 } from "effect";
 
-import { DiscordReceipt, TwitchReceipt } from "../src/tenant-contracts.js";
+import { DiscordReceipt, TwitchReceipt } from "../src/tenant/contracts.js";
 import {
   emptyTenant,
   TenantMeta,
   TenantState,
   TenantStore,
-} from "../src/tenant-state.js";
-import {
-  tenantStorageLayer,
-  TenantService,
-  tenantServiceLayer,
-} from "../src/tenant.js";
+} from "../src/tenant/state.js";
+import { tenantStorageLayer } from "../src/tenant/storage.js";
+import { TenantService, tenantServiceLayer } from "../src/tenant/tenant.js";
 
 export const twitchReceipt = (id = "work", receivedAt = 0) =>
   Schema.decodeSync(TwitchReceipt)({

@@ -39,12 +39,12 @@ import { TestClock } from "effect/testing";
 
 import { BotApi } from "../../apps/bot/src/api.js";
 import { EnvironmentConfig } from "../../apps/bot/src/config.js";
-import { ConfirmedSubscriptions } from "../../apps/bot/src/confirmed-subscriptions.js";
-import { ingressHandlers } from "../../apps/bot/src/ingress.js";
-import { operatorHandlers } from "../../apps/bot/src/operator.js";
+import { ConfirmedSubscriptions } from "../../apps/bot/src/ingress/confirmed-subscriptions.js";
+import { ingressHandlers } from "../../apps/bot/src/ingress/handlers.js";
+import { operatorHandlers } from "../../apps/bot/src/operator/handlers.js";
 import { discordResponse } from "../../apps/bot/src/presentation.js";
 import { botOperations } from "../../apps/bot/src/rpc.js";
-import { Tenants } from "../../apps/bot/src/tenant-contracts.js";
+import { Tenants } from "../../apps/bot/src/tenant/contracts.js";
 import {
   enrollmentCookie,
   enrollmentHead,

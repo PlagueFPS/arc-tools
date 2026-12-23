@@ -1,6 +1,6 @@
 import { Array as Arr, Record as Rec } from "effect";
 
-import type { Work } from "../../apps/bot/src/tenant-state.js";
+import type { Work } from "../../apps/bot/src/tenant/state.js";
 import type { TenantSnapshot } from "./tenant-fixture.js";
 
 export const immutableWork = (work: Work) => ({

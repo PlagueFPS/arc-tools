@@ -107,7 +107,7 @@ test(
     const running: Array<
       Fiber.Fiber<
         DiscordResponse,
-        import("../src/tenant-contracts.js").TenantError
+        import("../src/tenant/contracts.js").TenantError
       >
     > = [];
 

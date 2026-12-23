@@ -29,13 +29,13 @@ import {
   type EnvironmentConfig,
   runtimeConfig,
 } from "./config.js";
-import { ConfirmedSubscriptions } from "./confirmed-subscriptions.js";
-import { ingressHandlers } from "./ingress.js";
-import { operatorHandlers } from "./operator.js";
+import { ConfirmedSubscriptions } from "./ingress/confirmed-subscriptions.js";
+import { ingressHandlers } from "./ingress/handlers.js";
+import { operatorHandlers } from "./operator/handlers.js";
 import { botOperations } from "./rpc.js";
-import { Tenants } from "./tenant-contracts.js";
-import { TenantBoundaryObserver } from "./tenant-diagnostics.js";
-import { bindTenants } from "./tenant.js";
+import { Tenants } from "./tenant/contracts.js";
+import { TenantBoundaryObserver } from "./tenant/diagnostics.js";
+import { bindTenants } from "./tenant/durable-object.js";
 import { bindAccount, bindEnrollment } from "./twitch.js";
 
 type BotEntrypoint = BotOperations<RuntimeContext> & {

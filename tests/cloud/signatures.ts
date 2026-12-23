@@ -3,7 +3,7 @@
 /* oxlint-disable effecttsgo/global-date-in-effect -- Host timestamps record real transport and deadline evidence independently of the injected test clock. */
 import { Match, Effect, Array as Arr, Option, String as Str } from "effect";
 
-import { ingressPolicy } from "../../apps/bot/src/ingress.js";
+import { ingressPolicy } from "../../apps/bot/src/ingress/authenticate.js";
 import { fixtureRequestMs } from "./fixture-http.js";
 
 export const negativeFutureStamp = (sentAt: number) =>

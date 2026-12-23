@@ -44,21 +44,21 @@ import {
   twitchEvent,
 } from "../../../tests/cloud/signatures.js";
 import { BotApi } from "../src/api.js";
-import { ConfirmedSubscriptions } from "../src/confirmed-subscriptions.js";
 import {
-  ingressHandlers,
   ingressPolicy,
   IngressError,
-  parseTwitchCommand,
   readBody,
-} from "../src/ingress.js";
-import { operatorHandlers } from "../src/operator.js";
+} from "../src/ingress/authenticate.js";
+import { ConfirmedSubscriptions } from "../src/ingress/confirmed-subscriptions.js";
+import { ingressHandlers } from "../src/ingress/handlers.js";
+import { parseTwitchCommand } from "../src/ingress/twitch.js";
+import { operatorHandlers } from "../src/operator/handlers.js";
 import { discordResponse } from "../src/presentation.js";
 import {
   TenantError,
   type TenantService,
   Tenants,
-} from "../src/tenant-contracts.js";
+} from "../src/tenant/contracts.js";
 import { identity } from "./subscription-fixture.js";
 import { tenantFixture } from "./tenant-fixture.js";
 
