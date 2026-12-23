@@ -26,7 +26,9 @@ const Step = Schema.Struct({
 });
 
 const Job = Schema.Struct({
-  needs: Schema.optional(Schema.String),
+  needs: Schema.optional(
+    Schema.Union([Schema.String, Schema.Array(Schema.String)]),
+  ),
   if: Schema.optional(Schema.String),
   uses: Schema.optional(Schema.String),
   environment: Schema.optional(Schema.String),
@@ -252,7 +254,7 @@ describe("workflow event and dependency behavior", () => {
     for (const workflow of [ci, release])
       expect(workflow.on.pull_request_target).toBeUndefined();
     expect(ci.jobs.preview).toBeUndefined();
-    expect(job(ci, "release").needs).toBe("ci");
+    expect(job(ci, "release").needs).toEqual(["ci", "cloud"]);
     expect(job(ci, "release").uses).toBe("./.github/workflows/release.yml");
   });
   test("automatic release explicitly forwards every required environment secret", () => {
@@ -289,7 +291,7 @@ describe("workflow event and dependency behavior", () => {
     }
   });
   test("all PR checks run workerd without cloud credentials or preview deployment", () => {
-    const integration = step(ci, "ci", "Local workerd integration tests");
+    const integration = step(ci, "cloud", "Local workerd integration tests");
     expect(integration.run).toBe("bun --no-env-file run test:cloud");
 
     for (const fork of [false, true]) {
@@ -301,17 +303,18 @@ describe("workflow event and dependency behavior", () => {
 
     expect(ci.jobs.preview).toBeUndefined();
 
-    for (const entry of job(ci, "ci").steps ?? []) {
-      expect(JSON.stringify(entry)).not.toContain("CLOUDFLARE_");
-      expect(entry.run ?? "").not.toContain("preview:deploy");
-    }
+    for (const name of ["ci", "cloud"])
+      for (const entry of job(ci, name).steps ?? []) {
+        expect(JSON.stringify(entry)).not.toContain("CLOUDFLARE_");
+        expect(entry.run ?? "").not.toContain("preview:deploy");
+      }
 
-    expect(step(ci, "ci", "Retry local infrastructure cleanup").if).toContain(
-      "always()",
-    );
-    expect(step(ci, "ci", "Preserve cleanup recovery identity").if).toContain(
-      "always()",
-    );
+    expect(
+      step(ci, "cloud", "Retry local infrastructure cleanup").if,
+    ).toContain("always()");
+    expect(
+      step(ci, "cloud", "Preserve cleanup recovery identity").if,
+    ).toContain("always()");
   });
   test("close cleanup accepts conflicted or deleted same-repository heads and skips forks without checking out PR code", () => {
     const close = job(cleanup, "cleanup");
@@ -438,7 +441,9 @@ describe("workflow event and dependency behavior", () => {
       ).toBe("always()");
     }
 
-    expect(job(ci, "ci").permissions?.["pull-requests"]).toBeUndefined();
+    for (const name of ["ci", "cloud"])
+      expect(job(ci, name).permissions?.["pull-requests"]).toBeUndefined();
+
     expect(
       job(release, "release").permissions?.["pull-requests"],
     ).toBeUndefined();

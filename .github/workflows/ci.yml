@@ -32,6 +32,21 @@ jobs:
       - run: bun --no-env-file run lint
       - run: bun --no-env-file run fmt
       - run: bun --no-env-file run test
+
+  cloud:
+    runs-on: ubuntu-latest
+    env:
+      DISCORD_APPLICATION_ID: "123456789012345678"
+    steps:
+      - name: Checkout checked revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: "package.json"
+      - run: bun --no-env-file install --frozen-lockfile
       - name: Local workerd integration tests
         id: cloud
         run: bun --no-env-file run test:cloud
@@ -60,7 +75,7 @@ jobs:
           include-hidden-files: true
 
   release:
-    needs: ci
+    needs: [ci, cloud]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     uses: ./.github/workflows/release.yml
     with:
