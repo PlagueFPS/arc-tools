@@ -1,4 +1,4 @@
-import { Context, type Effect, Schema } from "effect";
+import { Context, type Effect, Schema, Struct } from "effect";
 
 import type { EnrollmentStatus } from "./enrollment-contracts.js";
 import { AttemptId, BroadcasterId, Deadline } from "./schemas.js";
@@ -92,6 +92,13 @@ export const SubscriptionObservation = Schema.Struct({
 
 export type SubscriptionObservation = typeof SubscriptionObservation.Type;
 
+/** A subscription observation as delivered. Chat messages also carry the broadcaster's current login. */
+export const SubscriptionDelivery = SubscriptionObservation.mapFields(
+  Struct.assign({ broadcasterLogin: Schema.optional(bounded(25)) }),
+);
+
+export type SubscriptionDelivery = typeof SubscriptionDelivery.Type;
+
 export const AccountStatus = Schema.Struct({
   stage: Schema.String,
   revision: Schema.String,
@@ -150,7 +157,7 @@ export interface Account {
   ) => Effect.Effect<AccountStatus, AccountError>;
   readonly status: Effect.Effect<AccountStatus, AccountError>;
   readonly observeSubscription: (
-    input: SubscriptionObservation,
+    input: SubscriptionDelivery,
   ) => Effect.Effect<ChatSource | null, AccountError>;
 }
 

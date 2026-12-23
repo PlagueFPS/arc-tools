@@ -404,8 +404,7 @@ export const ingressHandlers = (config: IngressConfig) =>
             () =>
               subscription.status === "enabled" &&
               !!envelope.event &&
-              envelope.event.broadcaster_user_id === channel.value.id &&
-              envelope.event.broadcaster_user_login === channel.value.login,
+              envelope.event.broadcaster_user_id === channel.value.id,
           ),
           Match.when("revocation", () =>
             [
@@ -424,6 +423,7 @@ export const ingressHandlers = (config: IngressConfig) =>
         const source = yield* account.observeSubscription({
           id: subscription.id,
           broadcasterId: channel.value.id,
+          broadcasterLogin: envelope.event?.broadcaster_user_login,
           senderId: sender.id,
           status:
             type === "webhook_callback_verification"

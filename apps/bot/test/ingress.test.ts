@@ -13,7 +13,7 @@ import {
   InstallationId,
   AccountError,
   AccountStatus,
-  type SubscriptionObservation,
+  type SubscriptionDelivery,
   TwitchAccount,
 } from "@arctools/twitch/server";
 import { cryptoLayer } from "@arctools/utils/crypto";
@@ -77,13 +77,13 @@ const fixture = Effect.fnUntraced(function* (
     receivedAt?: number;
     tenants?: Partial<TenantService>;
     observation?: (
-      input: SubscriptionObservation,
+      input: SubscriptionDelivery,
     ) => Effect.Effect<void, AccountError>;
   } = {},
 ) {
   const now = options.receivedAt ?? Date.now();
   const admissions: unknown[] = [];
-  const observations: SubscriptionObservation[] = [];
+  const observations: SubscriptionDelivery[] = [];
   let reads = 0;
   let setups = 0;
 
@@ -512,10 +512,6 @@ describe("signed HttpApi ingress", () => {
           },
           {
             ...event,
-            event: { ...event.event, broadcaster_user_login: "other" },
-          },
-          {
-            ...event,
             subscription: {
               ...event.subscription,
               transport: {
@@ -527,6 +523,26 @@ describe("signed HttpApi ingress", () => {
         ])
           expect((yield* f.twitch(value)).status).toBe(400);
         expect(f.admissions).toEqual([]);
+      }),
+    ),
+  );
+  test(
+    "commands keep working after a broadcaster changes their login",
+    Effect.scoped(
+      Effect.gen(function* () {
+        const f = yield* fixture();
+        const event = twitchEvent("renamed", "!sell sensors");
+
+        const response = yield* f.twitch({
+          ...event,
+          event: { ...event.event, broadcaster_user_login: "new_login" },
+        });
+
+        expect(response.status).toBe(204);
+        expect(f.observations).toMatchObject([
+          { broadcasterId: "200", broadcasterLogin: "new_login" },
+        ]);
+        expect(f.admissions).toHaveLength(1);
       }),
     ),
   );

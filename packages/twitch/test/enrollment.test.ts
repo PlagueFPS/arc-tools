@@ -733,6 +733,55 @@ test(
 );
 
 test(
+  "a delivered login renames configured and public channels without disturbing their installation",
+  Effect.gen(function* () {
+    const h = yield* harness(bot);
+    yield* Effect.gen(function* () {
+      yield* h.authorize();
+      const input = yield* enroll(h);
+      h.time(initial + 1);
+      yield* h.alarm;
+      const before = snapshot(h);
+
+      for (const [id, broadcasterLogin] of [
+        ["200", "configured_new"],
+        ["400", "public_new"],
+      ] as const) {
+        const record = before.subscriptions[id];
+
+        if (!record) return yield* Effect.die("Missing subscription");
+
+        const observation = {
+          ...record,
+          broadcasterId: BroadcasterId.make(id),
+          status: "enabled",
+        };
+
+        expect(
+          yield* h.account.observeSubscription({
+            ...observation,
+            broadcasterLogin,
+          }),
+        ).toMatchObject({ subscriptionId: record.id });
+        yield* h.account.observeSubscription(observation);
+        expect(
+          (yield* h.account.dispatch(h.send(`renamed-${id}`, id))).kind,
+        ).toBe("sent");
+      }
+
+      expect(yield* h.enrollment.status(input.session)).toEqual({
+        kind: "ready",
+        login: "public_new",
+      });
+      expect(
+        Arr.map((yield* h.account.status).channels, (channel) => channel.login),
+      ).toEqual(expect.arrayContaining(["configured_new", "public_new"]));
+      expect(snapshot(h).lifecycle).toEqual(before.lifecycle);
+    }).pipe(Effect.provideService(Clock.Clock, h.clock));
+  }),
+);
+
+test(
   "revocation stops readiness and a new grant reinstalls without replacing sender; personal environments deny mutation",
   Effect.gen(function* () {
     const h = yield* harness(bot);

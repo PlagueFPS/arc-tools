@@ -29,7 +29,7 @@ import {
   type DispatchOutcome,
   OAuthCompletion,
   type SetupResult,
-  SubscriptionObservation,
+  SubscriptionDelivery,
   TwitchAccount,
 } from "./contracts.js";
 import { type Subscription, TwitchProvider } from "./provider.js";
@@ -227,6 +227,19 @@ export const makeAccount = Effect.fnUntraced(function* (config: AccountConfig) {
     state.setupLease.revision === config.revision &&
     state.setupLease.generation === generation &&
     state.setupLease.until > now;
+
+  /** Twitch users keep their ID when they change their login. */
+  const renameChannel = (state: AccountState, id: string, login: string) => {
+    const rename = <A extends { readonly id: string; readonly login: string }>(
+      members: readonly A[],
+    ) =>
+      Arr.map(members, (member) =>
+        member.id === id ? { ...member, login } : member,
+      );
+
+    state.channels = rename(state.channels);
+    state.publicMembers = rename(state.publicMembers);
+  };
 
   const retireId = (state: AccountState, id: string, now: number) => {
     const prior = state.revoked[id];
@@ -2257,10 +2270,10 @@ export const makeAccount = Effect.fnUntraced(function* (config: AccountConfig) {
   });
 
   const observeSubscription = Effect.fn("TwitchAccount.subscription")(
-    function* (input: SubscriptionObservation) {
-      const valid = yield* Schema.decodeEffect(SubscriptionObservation)(
-        input,
-      ).pipe(Effect.mapError(() => new AccountError({ code: "input" })));
+    function* (input: SubscriptionDelivery) {
+      const { broadcasterLogin, ...valid } = yield* Schema.decodeEffect(
+        SubscriptionDelivery,
+      )(input).pipe(Effect.mapError(() => new AccountError({ code: "input" })));
 
       const clock = yield* Clock.Clock;
 
@@ -2281,6 +2294,10 @@ export const makeAccount = Effect.fnUntraced(function* (config: AccountConfig) {
             )
           )
             return null;
+
+          if (Predicate.isNotUndefined(broadcasterLogin))
+            renameChannel(state, valid.broadcasterId, broadcasterLogin);
+
           const authority = state.lifecycle[valid.broadcasterId];
 
           const retained =
