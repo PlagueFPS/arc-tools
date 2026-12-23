@@ -16,13 +16,13 @@
     "@arctools/twitch": "workspace:*",
     "@arctools/discord": "workspace:*",
     "@arctools/utils": "workspace:*",
-    "@effect/platform-browser": "4.2.1",
+    "@effect/platform-browser": "4.2.2",
     "@fontsource/barlow": "^5.3.1",
     "@tailwindcss/vite": "4.3.5",
     "alchemy": "2.0.0-beta.88",
     "cn": "^0.5.2",
     "cva": "^1.0.0-beta.12",
-    "effect": "4.2.1",
+    "effect": "4.2.2",
     "lucide": "^1.95.0",
     "shadcn": "^4.24.1",
     "tailwindcss": "4.3.5",
@@ -37,7 +37,7 @@
     "vitest": "5.1.2",
     "happy-dom": "21.0.4",
     "@cloudflare/workers-types": "5.20261217.1",
-    "@effect/vitest": "4.2.1",
+    "@effect/vitest": "4.2.2",
     "@alchemy.run/test": "2.0.0-beta.88"
   }
 }

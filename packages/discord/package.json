@@ -16,7 +16,7 @@
     "@arctools/commands": "workspace:*",
     "@arctools/utils": "workspace:*",
     "dfx": "1.1.2",
-    "effect": "4.2.1"
+    "effect": "4.2.2"
   },
   "devDependencies": {
     "@arctools/typescript-config": "workspace:*",

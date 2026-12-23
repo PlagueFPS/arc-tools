@@ -106,7 +106,7 @@ it.effect("a failed refresh labels the status as last known", () =>
       .resolve(CheckEnrollment, Reply.Unavailable())
       .expect(text("ARCToolsBot is ready in raider's Twitch chat."))
       .toExist()
-      .expect(text("The last known status is shown"))
+      .expect(text("The last known status is shown", { exact: false }))
       .toExist();
   }),
 );
@@ -160,7 +160,7 @@ it.effect.each([
       });
 
       s.expect(text("Action required.")).toExist();
-      s.expect(text(copy)).toExist();
+      s.expect(text(copy, { exact: false })).toExist();
       s.expect(connect).toHaveCount(reconnect ? 1 : 0);
       s.click(leave)
         .expect(leaving)

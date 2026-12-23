@@ -17,7 +17,7 @@ ARC Raiders commands for Twitch chat and Discord guild slash commands. One Alche
 
 Discord exposes the same ten commands as `/loot`, `/buy`, and the other registry names. Guild slash successes are public. Errors are private initial responses. There is no unconditional deferral or later interaction-token POST.
 
-Use Bun **1.5.0**. Alchemy **2.0.0-beta.88**, Effect **4.2.1**, and the Cloudflare worker types are pinned in the manifests and lockfile.
+Use Bun **1.5.0**. Alchemy **2.0.0-beta.88**, Effect **4.2.2**, and the Cloudflare worker types are pinned in the manifests and lockfile.
 
 ```bash
 bun --version
