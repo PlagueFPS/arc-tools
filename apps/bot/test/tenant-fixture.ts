@@ -10,10 +10,24 @@ import {
   TwitchAccount,
 } from "@arctools/twitch/server";
 import { RuntimeContext } from "alchemy/RuntimeContext";
-import { Effect, Exit, Schema, Semaphore, String as Str } from "effect";
+import {
+  Array as Arr,
+  Effect,
+  Exit,
+  Option,
+  Record as Rec,
+  Schema,
+  Semaphore,
+  String as Str,
+} from "effect";
 
 import { DiscordReceipt, TwitchReceipt } from "../src/tenant-contracts.js";
-import { emptyTenant, TenantState, TenantStore } from "../src/tenant-state.js";
+import {
+  emptyTenant,
+  TenantMeta,
+  TenantState,
+  TenantStore,
+} from "../src/tenant-state.js";
 import {
   tenantStorageLayer,
   TenantService,
@@ -45,6 +59,7 @@ export const discordReceipt = (id = "work", receivedAt = 0) =>
 
 export const tenantFixture = Effect.fnUntraced(function* () {
   const values = new Map<string, unknown>();
+  const writes: string[] = [];
   let alarm: number | null = null;
   let deletions = 0;
   let inTransaction = false;
@@ -78,12 +93,26 @@ export const tenantFixture = Effect.fnUntraced(function* () {
     observeSubscription: () => Effect.succeed(null),
   };
 
-  const store = yield* TenantStore.pipe(
+  const open = TenantStore.pipe(
     Effect.provide(
       tenantStorageLayer({
         get: (key) => Effect.sync(() => structuredClone(values.get(key))),
+        list: ({ prefix }) =>
+          Effect.sync(
+            () =>
+              new Map(
+                Arr.filter([...structuredClone(values)], ([key]) =>
+                  Str.startsWith(prefix)(key),
+                ),
+              ),
+          ),
+        delete: (keys) =>
+          Effect.sync(
+            () => Arr.filter(keys, (key) => values.delete(key)).length,
+          ),
         put: (key, value) =>
           Effect.sync(() => {
+            writes.push(key);
             values.set(key, structuredClone(value));
           }),
         deleteAll: () =>
@@ -138,6 +167,7 @@ export const tenantFixture = Effect.fnUntraced(function* () {
     ),
   );
 
+  const store = yield* open;
   const source = yield* makeFixture();
 
   const construct = (
@@ -168,10 +198,22 @@ export const tenantFixture = Effect.fnUntraced(function* () {
     ledger,
     launches,
     snapshot: () =>
-      Schema.decodeUnknownSync(TenantState)(
-        values.get("tenant:v1") ?? emptyTenant(),
-      ),
+      Schema.decodeUnknownSync(TenantState)({
+        ...emptyTenant(),
+        ...Option.getOrNull(
+          Schema.decodeUnknownOption(TenantMeta)(values.get("tenant:meta")),
+        ),
+        works: Rec.fromEntries(
+          Arr.filter([...values], ([key]) =>
+            Str.startsWith("tenant:work:")(key),
+          ).map(([key, work]) => [Str.slice("tenant:work:".length)(key), work]),
+        ),
+      }),
     values,
+    /** Storage keys in the order they were written. */
+    writes,
+    /** A store with nothing in memory, as after a restart. */
+    open,
     deletions: () => deletions,
     beforeDelete: (effect: Effect.Effect<void>) => {
       beforeDelete = effect;

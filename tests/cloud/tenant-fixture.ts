@@ -11,7 +11,7 @@ import {
 import { randomUUID as secureRandomUUID } from "@arctools/utils/http";
 import { Stack } from "alchemy";
 import { RuntimeContext } from "alchemy/RuntimeContext";
-import { Effect, Exit, Layer, Schema, Struct } from "effect";
+import { Effect, Exit, Layer, Schema, Struct, Predicate } from "effect";
 import { HttpRouter, HttpServer, HttpServerResponse } from "effect/http";
 import {
   HttpApi,
@@ -28,6 +28,7 @@ import {
 } from "../../apps/bot/src/tenant-contracts.js";
 import { TenantState, TenantStore } from "../../apps/bot/src/tenant-state.js";
 import {
+  loadTenant,
   tenantStorageLayer,
   TenantService,
   tenantServiceLayer,
@@ -119,6 +120,12 @@ class TenantFixtureObject extends Cloudflare.DurableObject<TenantFixtureObject>(
 
       const store = yield* TenantStore.pipe(
         Effect.provide(tenantStorageLayer(state.storage)),
+      );
+
+      const persisted = loadTenant(state.storage).pipe(
+        Effect.map((loaded) =>
+          Predicate.isNull(loaded.state.tenant) ? null : loaded.state,
+        ),
       );
 
       const account = TwitchAccount.of({
@@ -218,7 +225,7 @@ class TenantFixtureObject extends Cloudflare.DurableObject<TenantFixtureObject>(
             },
             lostAccountResponseAt:
               (yield* state.storage.get<number>("fixtureLostAt")) ?? null,
-            state: (yield* state.storage.get("tenant:v1")) ?? null,
+            state: yield* persisted,
             alarm: yield* state.storage.getAlarm(),
             alarmRuns: (yield* state.storage.get<number>("fixtureAlarms")) ?? 0,
           };
@@ -236,12 +243,11 @@ class TenantFixtureObject extends Cloudflare.DurableObject<TenantFixtureObject>(
             Effect.onExit((exit) =>
               Effect.gen(function* () {
                 if (Exit.isSuccess(exit)) {
-                  const persisted =
-                    yield* state.storage.get<TenantState>("tenant:v1");
+                  const saved = yield* persisted;
 
                   yield* state.storage.put("fixtureAlarmCompleted", {
                     ...runningAlarm,
-                    workIds: Object.keys(persisted?.works ?? {}),
+                    workIds: Object.keys(saved?.works ?? {}),
                   });
                 }
 

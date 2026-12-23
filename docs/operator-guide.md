@@ -271,7 +271,7 @@ Failed jobs retain `run.json`, resource evidence when available, and `preview-re
 
 ## Understand launch bounds
 
-A Tenant retains at most 64 work records, allows eight active computations, and caps encoded state at 120 KiB with an 8 KiB reservation per outstanding result. These limits interact; 64 large records need not fit. Replay records remain until ten minutes after their original deadline. Capacity pressure rejects new admission instead of evicting live replay protection. Terminal-only tenants have no maintenance alarm.
+A Tenant retains at most 1,024 work records and allows eight active computations. Each record is its own storage row of at most 120 KiB, so large replies do not reduce how many records fit. Replay records remain until ten minutes after their original deadline. Capacity pressure rejects new admission instead of evicting live replay protection. Terminal-only tenants have no maintenance alarm.
 
 The shared send policy allows at most 20 messages in 30 seconds and one per channel per second. The account also retains at most 64 send attempts until 30 seconds after their deadlines, which leaves room for that rate. Multipart results consume an attempt per part, up to eight parts. Ambiguous sends stop remaining parts and are not replayed under a new identity. These are quiet-launch capacity limits, not a throughput promise.
 

@@ -6,7 +6,6 @@ import { makeFixture } from "@arctools/arc-data/testing";
 import { AttemptId, Deadline, AccountError } from "@arctools/twitch/server";
 import {
   Result,
-  Predicate,
   Deferred,
   Effect,
   Exit,
@@ -26,7 +25,7 @@ import {
   encodedBytes,
   friendlyFailure,
 } from "../src/presentation.js";
-import { fits, tenantPolicy } from "../src/tenant-state.js";
+import { fits, tenantPolicy, TenantState } from "../src/tenant-state.js";
 import {
   discordReceipt,
   tenantFixture,
@@ -347,18 +346,15 @@ describe("Tenant durable behavior", () => {
       ).toMatchObject(Result.fail({ code: "capacity" }));
       expect(Rec.keys(fixture.snapshot().works)).toHaveLength(8);
       expect(fits(fixture.snapshot())).toBeTrue();
-      expect(
-        encodedBytes(fixture.snapshot()) + 8 * tenantPolicy.reservation,
-      ).toBeLessThanOrEqual(tenantPolicy.bytes);
     }),
   );
   test(
-    "64 live replay tombstones reject new work and expired tombstones alone can be reclaimed",
+    "a full set of live replay tombstones rejects new work and expired tombstones alone can be reclaimed",
     Effect.gen(function* () {
       const fixture = yield* tenantFixture();
       const tenant = yield* fixture.construct();
 
-      for (let n = 0; n < 64; n++)
+      for (let n = 0; n < tenantPolicy.retained; n++)
         yield* tenant.respondDiscord(discordReceipt(`work-${n}`));
       expect(
         yield* tenant
@@ -529,39 +525,109 @@ test(
 );
 
 test(
-  "encoded bytes and outstanding reservations cap admission before 64 large Discord replay records",
+  "200 of the largest Discord replies are all accepted and stay replayable",
   Effect.gen(function* () {
     const fixture = yield* tenantFixture();
     const tenant = yield* fixture.construct();
     fixture.source.body({
       data: [{ id: "sensors", name: Str.repeat(900)("😀"), value: 10 }],
     });
-    let admitted = 0;
 
-    for (let n = 0; n < 64; n++) {
-      const result = yield* tenant
-        .respondDiscord(discordReceipt(`large-${n}`))
-        .pipe(Effect.result);
+    for (let n = 0; n < 200; n++)
+      expect(
+        (yield* tenant.respondDiscord(discordReceipt(`large-${n}`))).data.flags,
+      ).toBe(0);
 
-      if (Predicate.isTagged(result, "Failure")) {
-        expect(result.failure.code).toBe("capacity");
-        break;
-      }
-
-      expect(result.success.data.flags).toBe(0);
-      admitted++;
-    }
-
-    expect(admitted).toBeGreaterThan(8);
-    expect(admitted).toBeLessThan(64);
-    expect(fits(fixture.snapshot())).toBeTrue();
-    expect(encodedBytes(fixture.snapshot())).toBeLessThanOrEqual(
-      tenantPolicy.bytes,
+    expect(encodedBytes(fixture.snapshot())).toBeGreaterThan(
+      tenantPolicy.rowBytes,
     );
+    const calls = fixture.source.calls.length;
     expect(
       (yield* tenant.respondDiscord(discordReceipt("large-0"))).data.flags,
     ).toBe(0);
-    expect(Rec.keys(fixture.snapshot().works)).toHaveLength(admitted);
+    expect(fixture.source.calls).toHaveLength(calls);
+    expect(Rec.keys(fixture.snapshot().works)).toHaveLength(200);
+  }),
+);
+
+test(
+  "a step writes only the work it changed",
+  Effect.gen(function* () {
+    const fixture = yield* tenantFixture();
+    const tenant = yield* fixture.construct();
+    yield* tenant.respondDiscord(discordReceipt("first"));
+    fixture.writes.length = 0;
+    yield* tenant.respondDiscord(discordReceipt("second"));
+    expect(fixture.writes).toEqual([
+      "tenant:work:second",
+      "tenant:meta",
+      "tenant:work:second",
+    ]);
+  }),
+);
+
+test(
+  "a tenant stored as one record moves to rows and keeps its replay records and pending work",
+  Effect.gen(function* () {
+    const fixture = yield* tenantFixture();
+    const before = yield* fixture.construct();
+    yield* before.acceptTwitch(twitchReceipt("done"));
+    yield* fixture.drain;
+    yield* before.acceptTwitch(twitchReceipt("pending"));
+    fixture.launches.length = 0;
+
+    const record = yield* Schema.encodeEffect(TenantState)(fixture.snapshot());
+    fixture.values.clear();
+    fixture.values.set("tenant:v1", record);
+
+    const after = yield* fixture.construct(
+      "upgraded",
+      fixture.source.data,
+      yield* fixture.open,
+    );
+
+    expect(yield* after.acceptTwitch(twitchReceipt("done"))).toEqual({
+      kind: "duplicate",
+    });
+    expect([...fixture.values.keys()].sort()).toEqual([
+      "tenant:meta",
+      "tenant:work:done",
+      "tenant:work:pending",
+    ]);
+    yield* after.recover();
+    expect(Arr.map(fixture.sent, (message) => message.attemptId)).toEqual([
+      AttemptId.make("done:0"),
+      AttemptId.make("pending:0"),
+    ]);
+    const restarted = yield* fixture.open;
+    expect(yield* restarted.read).toEqual(fixture.snapshot());
+  }),
+);
+
+test(
+  "a failed write leaves memory matching storage",
+  Effect.gen(function* () {
+    const fixture = yield* tenantFixture();
+    const tenant = yield* fixture.construct();
+    yield* tenant.respondDiscord(discordReceipt("kept"));
+    const stored = fixture.snapshot();
+
+    const failed = yield* fixture.store
+      .update((state) => {
+        const kept = state.works.kept;
+
+        if (kept)
+          state.works.kept = {
+            ...kept,
+            fingerprint: Str.repeat(tenantPolicy.rowBytes)("x"),
+          };
+        state.generation++;
+      })
+      .pipe(Effect.exit);
+
+    expect(Exit.isFailure(failed)).toBeTrue();
+    expect(fixture.snapshot()).toEqual(stored);
+    expect(yield* fixture.store.read).toEqual(stored);
   }),
 );
 
