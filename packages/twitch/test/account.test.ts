@@ -750,6 +750,59 @@ test(
 );
 
 test(
+  "a steady stream of replies is never refused by the attempt ledger",
+  Effect.gen(function* () {
+    const h = yield* harness();
+    yield* Effect.gen(function* () {
+      yield* h.authorize();
+
+      for (let index = 0; index < 200; index++) {
+        h.time(initial + index * 3_000);
+        expect(
+          (yield* h.account.dispatch(h.send(`steady-${index}`))).kind,
+        ).toBe("sent");
+      }
+
+      expect(h.control.sends).toBe(200);
+    }).pipe(Effect.provideService(Clock.Clock, h.clock));
+  }),
+);
+
+test(
+  "sustained demand above the send rate still reaches the full rate",
+  Effect.gen(function* () {
+    const h = yield* harness();
+    yield* Effect.gen(function* () {
+      yield* h.authorize();
+      let waiting: { input: Dispatch; at: number }[] = [];
+
+      for (let second = 0; second < 150; second++) {
+        const now = initial + second * 1_000;
+        h.time(now);
+        waiting.push({ input: h.send(`busy-${second}`), at: now });
+        const next: typeof waiting = [];
+
+        for (const entry of waiting) {
+          if (entry.at > now) {
+            next.push(entry);
+            continue;
+          }
+
+          const outcome = yield* h.account.dispatch(entry.input);
+
+          if (outcome.kind === "retryable")
+            next.push({ input: entry.input, at: outcome.retryAt });
+        }
+
+        waiting = next;
+      }
+
+      expect(h.control.sends).toBe(100);
+    }).pipe(Effect.provideService(Clock.Clock, h.clock));
+  }),
+);
+
+test(
   "application-token client mismatch fails validation without persisting a credential",
   Effect.gen(function* () {
     const h = yield* harness();

@@ -452,6 +452,12 @@ export const policy = {
   recoveryMs: [60_000, 300_000, 900_000],
   sweepMs: 900_000,
   maxAttempts: 64,
+  /**
+   * How long a send attempt outlives its deadline. Dispatch refuses expired
+   * input, so a record only prevents a duplicate send until then. Keeping it
+   * longer spends the ledger, which every channel shares, on finished sends.
+   */
+  attemptGraceMs: 30_000,
   retentionMs: 600_000,
   revocationMs: eventSubTiming.maxAgeMs + eventSubTiming.futureSkewMs + 1,
   oauthMs: 600_000,
