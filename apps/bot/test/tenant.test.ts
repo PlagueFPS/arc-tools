@@ -354,8 +354,20 @@ describe("Tenant durable behavior", () => {
       const fixture = yield* tenantFixture();
       const tenant = yield* fixture.construct();
 
-      for (let n = 0; n < tenantPolicy.retained; n++)
-        yield* tenant.respondDiscord(discordReceipt(`work-${n}`));
+      yield* tenant.respondDiscord(discordReceipt("work-0"));
+      yield* fixture.store.update((state) => {
+        const finished = state.works["work-0"];
+
+        if (!finished) return;
+
+        for (let n = 1; n < tenantPolicy.retained; n++) {
+          const id = WorkId.make(`work-${n}`);
+          state.works[id] = { ...finished, id };
+        }
+      });
+      expect(Rec.keys(fixture.snapshot().works)).toHaveLength(
+        tenantPolicy.retained,
+      );
       expect(
         yield* tenant
           .respondDiscord(discordReceipt("overflow"))
