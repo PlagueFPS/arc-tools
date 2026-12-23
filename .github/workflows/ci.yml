@@ -73,6 +73,8 @@ jobs:
             .cloud-tests/*/preview-output.json
             .cloud-tests/*/preview-result.json
           include-hidden-files: true
+      - name: Website in local workerd
+        run: bun --no-env-file run test:website
 
   release:
     needs: [ci, cloud]

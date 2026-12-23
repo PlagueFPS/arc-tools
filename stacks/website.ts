@@ -8,6 +8,18 @@ import { Config, Effect } from "effect";
 import { Bot } from "../apps/bot/src/bot.js";
 import { configuredWebsiteOrigin } from "../apps/bot/src/config.js";
 
+/** How the site is built and served, shared with its workerd test. */
+export const websiteBuild = (dev: boolean) => ({
+  rootDir: "apps/website",
+  workersDev: true,
+  assets: {
+    // A deployed `index.html` is the prerendered home page. In development it
+    // is the empty template, so "/" has to reach the Worker instead.
+    htmlHandling: dev ? ("none" as const) : ("drop-trailing-slash" as const),
+    notFoundHandling: "none" as const,
+  },
+});
+
 export const Website = Effect.gen(function* () {
   const bot = yield* Bot;
   const stage = yield* Stage;
@@ -19,15 +31,8 @@ export const Website = Effect.gen(function* () {
 
   return yield* Cloudflare.Website.EffectUI("Website", {
     name: `arc-tools-website-${stage}`,
-    rootDir: "apps/website",
-    workersDev: true,
+    ...websiteBuild(dev),
     dev: { port: 3000, strictPort: true },
-    assets: {
-      // A deployed `index.html` is the prerendered home page. In development it
-      // is the empty template, so "/" has to reach the Worker instead.
-      htmlHandling: dev ? "none" : "drop-trailing-slash",
-      notFoundHandling: "none",
-    },
     env: {
       BOT: bot,
       VITE_DISCORD_INSTALL_URL: discordInstallUrl,
