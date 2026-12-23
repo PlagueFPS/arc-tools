@@ -44,6 +44,7 @@ import {
   twitchEvent,
 } from "../../../tests/cloud/signatures.js";
 import { BotApi } from "../src/api.js";
+import { ConfirmedSubscriptions } from "../src/confirmed-subscriptions.js";
 import {
   ingressHandlers,
   ingressPolicy,
@@ -75,6 +76,8 @@ const fixture = Effect.fnUntraced(function* (
     suggestions?: Effect.Success<typeof Suggestions>;
     setupError?: AccountError["code"];
     receivedAt?: number;
+    confirmed?: Layer.Layer<ConfirmedSubscriptions>;
+    source?: "ready" | "pending";
     tenants?: Partial<TenantService>;
     observation?: (
       input: SubscriptionObservation,
@@ -125,10 +128,14 @@ const fixture = Effect.fnUntraced(function* (
         observations.push(input);
       }).pipe(
         Effect.andThen(options.observation?.(input) ?? Effect.void),
-        Effect.as({
-          installationId: InstallationId.make("fixture-install"),
-          subscriptionId: input.id,
-        }),
+        Effect.as(
+          options.source === "pending"
+            ? null
+            : {
+                installationId: InstallationId.make("fixture-install"),
+                subscriptionId: input.id,
+              },
+        ),
       ),
   };
 
@@ -173,6 +180,7 @@ const fixture = Effect.fnUntraced(function* (
     ),
     Layer.provide(Layer.succeed(TwitchAccount, account)),
     Layer.provide(Layer.succeed(Tenants, tenants)),
+    Layer.provide(options.confirmed ?? ConfirmedSubscriptions.layer),
     Layer.provide(cryptoLayer),
     Layer.provide(
       Layer.succeed(
@@ -479,7 +487,8 @@ describe("signed HttpApi ingress", () => {
             receivedAt: f.receivedAt,
           },
         ]);
-        expect(f.observations).toHaveLength(4);
+        expect(f.observations).toHaveLength(2);
+        expect(f.reads()).toBe(2);
         expect(parseTwitchCommand("ordinary chat")).toEqual(Option.none());
         expect(parseTwitchCommand("!unknown")).toEqual(Option.none());
         expect(parseTwitchCommand(`!sell ${Str.repeat(257)("x")}`)).toEqual(
@@ -491,6 +500,57 @@ describe("signed HttpApi ingress", () => {
             input: "heavy gun parts",
           }),
         );
+      }),
+    ),
+  );
+  test(
+    "ordinary chat stops calling the account only while its subscription is confirmed",
+    Effect.scoped(
+      Effect.gen(function* () {
+        const pending = yield* fixture({ source: "pending" });
+
+        for (const text of ["one", "two"])
+          expect((yield* pending.twitch(twitchEvent(text, text))).status).toBe(
+            204,
+          );
+        expect(pending.observations).toHaveLength(2);
+
+        const confirmed = Layer.succeed(
+          ConfirmedSubscriptions,
+          yield* ConfirmedSubscriptions.pipe(
+            Effect.provide(ConfirmedSubscriptions.layer),
+          ),
+        );
+
+        const receivedAt = pending.receivedAt;
+        const first = yield* fixture({ confirmed, receivedAt });
+        yield* first.twitch(twitchEvent("one", "one"));
+        yield* first.twitch(twitchEvent("two", "two"));
+        expect(first.observations).toHaveLength(1);
+
+        const later = yield* fixture({
+          confirmed,
+          receivedAt: receivedAt + 60_000,
+        });
+
+        yield* later.twitch(twitchEvent("three", "three"));
+        yield* later.twitch(twitchEvent("four", "four"));
+        expect(later.observations).toHaveLength(1);
+
+        const event = twitchEvent("revoked");
+        expect(
+          (yield* later.twitch(
+            {
+              subscription: {
+                ...event.subscription,
+                status: "authorization_revoked",
+              },
+            },
+            later.receivedAt,
+            "revocation",
+          )).status,
+        ).toBe(204);
+        expect(later.observations).toHaveLength(2);
       }),
     ),
   );

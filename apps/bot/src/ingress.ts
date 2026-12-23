@@ -38,6 +38,7 @@ import { HttpApiBuilder } from "effect/http-api";
 
 import { BotApi } from "./api.js";
 import type { EnvironmentConfig } from "./config.js";
+import { ConfirmedSubscriptions } from "./confirmed-subscriptions.js";
 import { GuildId } from "./contracts.js";
 import { discordResponse, friendlyFailure } from "./presentation.js";
 import {
@@ -350,6 +351,7 @@ export const ingressHandlers = (config: IngressConfig) =>
       const mac = yield* Mac.Mac;
       const signatures = yield* Signature.Signature;
       const suggestions = yield* Suggestions;
+      const confirmed = yield* ConfirmedSubscriptions;
 
       const twitch = Effect.fnUntraced(function* (
         request: HttpServerRequest.HttpServerRequest,
@@ -372,6 +374,21 @@ export const ingressHandlers = (config: IngressConfig) =>
           subscription.transport.callback !== config.callback
         )
           return yield* new IngressError({ status: 400 });
+
+        const invocation = Option.fromNullishOr(envelope.event).pipe(
+          Option.flatMap((event) => parseTwitchCommand(event.message.text)),
+        );
+
+        if (
+          request.headers["twitch-eventsub-message-type"] === "notification" &&
+          subscription.status === "enabled" &&
+          envelope.event?.broadcaster_user_id ===
+            subscription.condition.broadcaster_user_id &&
+          Option.isNone(invocation) &&
+          confirmed.isRecent(subscription.id, config.receivedAt)
+        )
+          return HttpServerResponse.empty({ status: 204 });
+
         const status = yield* account.status;
         const sender = status.sender;
 
@@ -437,6 +454,9 @@ export const ingressHandlers = (config: IngressConfig) =>
           }),
         });
 
+        if (source && type === "notification")
+          confirmed.remember(subscription.id, config.receivedAt);
+
         return yield* Match.value(type).pipe(
           Match.when("webhook_callback_verification", () =>
             Effect.succeed(
@@ -464,7 +484,6 @@ export const ingressHandlers = (config: IngressConfig) =>
                 event.chatter_user_id === sender.id
               )
                 return HttpServerResponse.empty({ status: 204 });
-              const invocation = parseTwitchCommand(event.message.text);
 
               if (Option.isNone(invocation))
                 return HttpServerResponse.empty({ status: 204 });
