@@ -2,9 +2,9 @@ export {
   AccountService,
   accountServiceLayer,
   makeAccount,
-  senderScopes,
-  broadcasterScopes,
-} from "./account.js";
+} from "./account/account.js";
+
+export { senderScopes, broadcasterScopes } from "./account/config.js";
 
 export {
   TwitchProvider,
@@ -28,4 +28,4 @@ export {
   nextAlarm,
   reclaim,
   reserveAt,
-} from "./state.js";
+} from "./account/state.js";

@@ -14,23 +14,8 @@ import {
   Option,
 } from "effect";
 
-import {
-  AccountService,
-  accountServiceLayer,
-  type AccountIdentity,
-} from "./account.js";
-import { subscriptionBinding } from "./binding.js";
-import {
-  AccountError,
-  SubscriptionAdmission,
-  AccountStatus,
-  DispatchOutcome,
-  SetupResult,
-  EnrollmentStatus,
-  TwitchEnrollment,
-  TwitchAccount,
-} from "./contracts.js";
-import { TwitchProvider, providerLayer } from "./provider.js";
+import { AccountService, accountServiceLayer } from "./account/account.js";
+import type { AccountIdentity } from "./account/config.js";
 import {
   AccountState,
   AccountStore,
@@ -44,7 +29,19 @@ import {
   policy,
   splitAccount,
   joinDirectory,
-} from "./state.js";
+} from "./account/state.js";
+import { subscriptionBinding } from "./binding.js";
+import {
+  AccountError,
+  SubscriptionAdmission,
+  AccountStatus,
+  DispatchOutcome,
+  SetupResult,
+  EnrollmentStatus,
+  TwitchEnrollment,
+  TwitchAccount,
+} from "./contracts.js";
+import { TwitchProvider, providerLayer } from "./provider.js";
 
 type NativeStorage = Cloudflare.DurableObjectState["Service"]["storage"];
 

@@ -10,7 +10,6 @@ import {
   Record as Rec,
 } from "effect";
 
-import type { AccountIdentity } from "./account.js";
 import {
   bounded,
   DispatchOutcome,
@@ -21,8 +20,9 @@ import {
   InstallationId,
   ChatSource,
   SubscriptionObservation,
-} from "./contracts.js";
-import { BroadcasterId } from "./schemas.js";
+} from "../contracts.js";
+import { BroadcasterId } from "../schemas.js";
+import type { AccountIdentity } from "./config.js";
 
 const maxChannels = 32;
 
