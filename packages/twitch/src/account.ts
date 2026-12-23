@@ -2439,7 +2439,7 @@ export const makeAccount = Effect.fnUntraced(function* (config: AccountConfig) {
           source: valid.source,
           fingerprint,
           deadline: valid.deadline,
-          retainUntil: valid.deadline + policy.retentionMs,
+          retainUntil: valid.deadline + policy.attemptGraceMs,
           outcome: { kind: "rejected" },
           privateCode: "unavailable",
         };
@@ -2496,7 +2496,7 @@ export const makeAccount = Effect.fnUntraced(function* (config: AccountConfig) {
 
             if (now >= valid.deadline)
               return { kind: "outcome", outcome: { kind: "expired" } } as const;
-            const retainUntil = valid.deadline + policy.retentionMs;
+            const retainUntil = valid.deadline + policy.attemptGraceMs;
 
             if (
               !prior &&
