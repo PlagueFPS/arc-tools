@@ -136,7 +136,8 @@ export const tenantFixture = Effect.fnUntraced(function* () {
           }),
         transaction: (effect) =>
           Effect.gen(function* () {
-            const before = structuredClone(values);
+            // Values are cloned on the way in and out, so a shallow copy is enough.
+            const before = new Map(values);
             const beforeAlarm = alarm;
             inTransaction = true;
             const exit = yield* Effect.exit(effect);
