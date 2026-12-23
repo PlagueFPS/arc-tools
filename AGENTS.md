@@ -15,7 +15,8 @@ A Twitch and Discord bot for ARC Raiders, and its website. One Alchemy stack dep
 | Connecting, checking or leaving a channel on the website | `packages/twitch/src/account/enrollment.ts`            |
 | Sending a Twitch reply                                   | `packages/twitch/src/account/dispatch.ts`              |
 | Any other Twitch account behavior                        | `packages/twitch/src/account/` (start at `account.ts`) |
-| How the Twitch account is stored and called              | `packages/twitch/src/cloudflare.ts`                    |
+| How the Twitch account is stored                         | `packages/twitch/src/account/storage.ts`, `state.ts`   |
+| How Workers call the Twitch account object               | `packages/twitch/src/account/rpc.ts`, `client.ts`      |
 | Requests to the Twitch API                               | `packages/twitch/src/provider.ts`                      |
 | Discord command registration and install links           | `packages/discord/src/`                                |
 | Setup and status endpoints for the operator              | `apps/bot/src/operator/`, `scripts/ops.ts`             |

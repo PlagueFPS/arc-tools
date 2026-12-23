@@ -29,7 +29,7 @@ test("the account contract bundle excludes provider mutation and deployment runt
     Arr.some(
       inputs,
       (path) =>
-        !!/apps\/bot|alchemy|packages\/twitch\/src\/(account|provider|state|cloudflare|testing)\.ts/.test(
+        !!/apps\/bot|alchemy|packages\/twitch\/src\/(account\/(?!config\.ts)|(provider|cloudflare|testing)\.ts)/.test(
           path,
         ),
     ),
