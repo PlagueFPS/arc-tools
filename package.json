@@ -22,6 +22,7 @@
     "fmt:fix": "oxfmt --write .",
     "typecheck": "turbo run typecheck && tsrs --noEmit",
     "test:cloud": "bun run scripts/cloud-test.ts",
+    "test:website": "CI=true ALCHEMY_DEV=true ALCHEMY_TELEMETRY_DISABLED=1 bun --no-env-file test ./tests/cloud/website.test.ts",
     "test:cloud:cleanup": "bun run scripts/cloud-test.ts cleanup",
     "deploy": "alchemy deploy",
     "ops": "bun run scripts/ops.ts",
