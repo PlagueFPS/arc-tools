@@ -1,20 +1,15 @@
 import { Effect, Option, String as Str } from "effect";
-import { Server } from "foldkit/experimental";
-import { expect, test, vi } from "vitest";
+import { HttpRouter } from "effect/http";
+import { afterAll, expect, test, vi } from "vitest";
 
-import { renderDocument, renderPage } from "../entry.server";
+import website from "../entry.server";
 import { enrollmentResponse } from "./routes";
 
-const responseFor = (request: Request) =>
-  Server.handleRequest(request, {
-    renderPage,
-    renderDocument: (application) =>
-      renderDocument(application, {
-        entryScript: "/assets/test.js",
-        stylesheets: ["/assets/test.css"],
-        modulePreloads: [],
-      }),
-  });
+const { handler: responseFor, dispose } = HttpRouter.toWebHandler(website, {
+  disableLogger: true,
+});
+
+afterAll(dispose);
 
 test.each(["/", "/connect"])(
   "%s renders public content without reading browser enrollment",
@@ -43,11 +38,9 @@ test.each(["/", "/connect"])(
         Str.indexOf("arctools-theme")(html),
       );
 
+      // The build check covers the stylesheet, which dev injects from JavaScript.
       expect(bootstrapIndex).toBeLessThan(
-        Option.getOrThrow(Str.indexOf("/assets/test.css")(html)),
-      );
-      expect(bootstrapIndex).toBeLessThan(
-        Option.getOrThrow(Str.indexOf("/assets/test.js")(html)),
+        Option.getOrThrow(Str.indexOf("/src/entry.ts")(html)),
       );
       expect(network).not.toHaveBeenCalled();
     } finally {
@@ -88,13 +81,16 @@ test("unknown pages remain 404 and unsupported page methods are 405", async () =
   expect(
     (await responseFor(new Request("https://site.invalid/missing"))).status,
   ).toBe(404);
-  expect(
-    (
-      await responseFor(
-        new Request("https://site.invalid/", { method: "POST" }),
-      )
-    ).status,
-  ).toBe(405);
+
+  for (const method of ["POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
+    const response = await responseFor(
+      new Request("https://site.invalid/connect", { method }),
+    );
+
+    expect(response.status).toBe(405);
+    expect(response.headers.get("Allow")).toBe("GET, HEAD");
+  }
+
   expect(
     await Effect.runPromise(
       enrollmentResponse(
@@ -104,18 +100,16 @@ test("unknown pages remain 404 and unsupported page methods are 405", async () =
   ).toEqual(Option.none());
 });
 
-test("native page-host negotiation does not advertise a JSON-only API", async () => {
+test("HEAD serves a page's headers without its body", async () => {
   const response = await responseFor(
-    new Request("https://site.invalid/oauth/twitch/enroll/status", {
-      headers: { Accept: "application/json" },
-    }),
+    new Request("https://site.invalid/connect", { method: "HEAD" }),
   );
 
-  expect(response.status).toBe(404);
-  expect(response.headers.get("Vary")).toContain("Accept");
+  expect(response.status).toBe(200);
+  expect(await response.text()).toBe("");
 });
 
-test("native Leave route enforces POST and rejects missing Origin before loading Bot", async () => {
+test("the Leave route enforces POST and rejects missing Origin before loading Bot", async () => {
   for (const method of ["GET", "HEAD", "PUT", "OPTIONS"]) {
     const response = await responseFor(
       new Request("https://site.invalid/oauth/twitch/enroll/leave", { method }),

@@ -15,13 +15,13 @@
   "dependencies": {
     "@arctools/commands": "workspace:*",
     "@arctools/utils": "workspace:*",
-    "dfx": "1.1.1",
-    "effect": "4.1.0"
+    "dfx": "1.1.2",
+    "effect": "4.2.2"
   },
   "devDependencies": {
     "@arctools/typescript-config": "workspace:*",
-    "alchemy": "2.0.0-beta.85",
-    "typescript": "7.0.2",
-    "@alchemy.run/test": "2.0.0-beta.85"
+    "alchemy": "2.0.0-beta.88",
+    "typescript": "7.1.2",
+    "@alchemy.run/test": "2.0.0-beta.88"
   }
 }

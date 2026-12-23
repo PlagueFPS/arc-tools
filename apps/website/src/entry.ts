@@ -1,18 +1,27 @@
-import { Program, Runtime } from "foldkit";
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Router } from "effect/ui";
+import { BrowserRouter, HtmlHydrate } from "effect/ui/html";
 
-import { ApplicationBlock } from "./block";
-import { BrowserStorageLayer } from "./layer";
+import { App } from "./App";
+import { BrowserStorageLayer } from "./lib/storage";
+import { AppRoute } from "./routes";
 
 import "./styles.css";
 
-const program = Program.make({
-  block: ApplicationBlock,
-  container: document.getElementById("root"),
-  routing: {
-    onUrlRequest: ApplicationBlock.Message.ClickedLink,
-    onUrlChange: ApplicationBlock.Message.ChangedUrl,
-  },
-  devTools: { dispatch: true },
-});
+const Main = Layer.suspend(() =>
+  HtmlHydrate.hydrate(
+    App,
+    Router.props(AppRoute),
+    document.getElementById("app")!,
+    JSON.parse(document.getElementById("state")!.textContent!),
+  ),
+).pipe(
+  Layer.provide([
+    BrowserRouter.layer({ routes: AppRoute }),
+    FetchHttpClient.layer,
+    BrowserStorageLayer,
+  ]),
+);
 
-Runtime.hydrate(program.provide(BrowserStorageLayer));
+Layer.launch(Main).pipe(Effect.runFork);

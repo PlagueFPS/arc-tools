@@ -604,7 +604,7 @@ const nativeFixture = Effect.fnUntraced(function* () {
 
       expect(request.headers.authorization).toBe("Bot canary-discord-token");
       expect(request.headers["user-agent"]).toBe(
-        "DiscordBot (https://github.com/tim-smart/dfx, 1.1.1)",
+        "DiscordBot (https://github.com/tim-smart/dfx, 1.1.2)",
       );
       expect(url.searchParams.get("with_localizations")).toBe("true");
 

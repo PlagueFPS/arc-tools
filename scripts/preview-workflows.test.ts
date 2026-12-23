@@ -513,7 +513,7 @@ describe("executed release origin and revision guard", () => {
       for (const name of releaseSecretNames) {
         for (const empty of ["", " \t"]) {
           const observed = { apiCalls: 0, logs: [] };
-          expect(
+          await expect(
             runGuard(
               { [name]: empty },
               event,
@@ -549,7 +549,7 @@ describe("executed release origin and revision guard", () => {
         "workflow_dispatch",
         "refs/heads/repair",
       );
-      expect(runGuard({ ARC_WEBSITE_URL: website })).rejects.toThrow(
+      await expect(runGuard({ ARC_WEBSITE_URL: website })).rejects.toThrow(
         "ARC_WEBSITE_URL",
       );
     }
@@ -562,7 +562,7 @@ describe("executed release origin and revision guard", () => {
       "http://localhost:3000?x=1",
       "http://localhost:3000/extra",
     ]) {
-      expect(
+      await expect(
         runGuard(
           { ARC_STAGE: "staging", ARC_WEBSITE_URL: website },
           "workflow_dispatch",
@@ -574,26 +574,26 @@ describe("executed release origin and revision guard", () => {
 
   test("PR origins, stale automatic commits, arbitrary revisions, wrong application IDs, and missing or invalid origins fail", async () => {
     for (const event of ["pull_request", "pull_request_target", "workflow_run"])
-      expect(runGuard({}, event)).rejects.toThrow("PR origins");
-    expect(runGuard({}, "push", "refs/heads/other")).rejects.toThrow(
+      await expect(runGuard({}, event)).rejects.toThrow("PR origins");
+    await expect(runGuard({}, "push", "refs/heads/other")).rejects.toThrow(
       "exact checked main",
     );
-    expect(
+    await expect(
       runGuard({}, "workflow_dispatch", "refs/heads/other"),
     ).rejects.toThrow("Manual production");
-    expect(
+    await expect(
       runGuard({}, "push", "refs/heads/main", Str.repeat(40)("b")),
     ).rejects.toThrow("Stale automatic");
-    expect(
+    await expect(
       runGuard({ ARC_BUILD_REVISION: Str.repeat(40)("b") }),
     ).rejects.toThrow("exact checked main");
-    expect(
+    await expect(
       runGuard({ ARC_BUILD_REVISION: Str.repeat(7)("a") }),
     ).rejects.toThrow("full SHA");
-    expect(runGuard({ DISCORD_APPLICATION_ID: "987654321" })).rejects.toThrow(
-      "application_id",
-    );
-    expect(runGuard({ RELEASE_APPLICATION_ID: "" })).rejects.toThrow(
+    await expect(
+      runGuard({ DISCORD_APPLICATION_ID: "987654321" }),
+    ).rejects.toThrow("application_id");
+    await expect(runGuard({ RELEASE_APPLICATION_ID: "" })).rejects.toThrow(
       "PROD_DISCORD_APPLICATION_ID",
     );
 
@@ -603,8 +603,8 @@ describe("executed release origin and revision guard", () => {
       "http://example.invalid",
       "https://example.invalid/",
     ]) {
-      expect(runGuard({ ARC_BOT_URL: origin })).rejects.toThrow();
-      expect(runGuard({ ARC_WEBSITE_URL: origin })).rejects.toThrow();
+      await expect(runGuard({ ARC_BOT_URL: origin })).rejects.toThrow();
+      await expect(runGuard({ ARC_WEBSITE_URL: origin })).rejects.toThrow();
     }
   });
 });
@@ -672,7 +672,7 @@ describe("Discord release preflight and sync-only recovery", () => {
     }
 
     for (const comparison of ["behind", "diverged"])
-      expect(
+      await expect(
         runGuard(
           overrides,
           "workflow_dispatch",
@@ -682,14 +682,16 @@ describe("Discord release preflight and sync-only recovery", () => {
           comparison,
         ),
       ).rejects.toThrow("main history");
-    expect(
+    await expect(
       runGuard(overrides, "workflow_dispatch", "refs/heads/repair"),
     ).rejects.toThrow("main");
-    expect(runGuard(overrides, "push")).rejects.toThrow("manual dispatch");
-    expect(
+    await expect(runGuard(overrides, "push")).rejects.toThrow(
+      "manual dispatch",
+    );
+    await expect(
       runGuard({ ...overrides, DISCORD_BOT_TOKEN: "" }, "workflow_dispatch"),
     ).rejects.toThrow("DISCORD_BOT_TOKEN");
-    expect(runGuard({ RELEASE_OPERATION: "other" })).rejects.toThrow(
+    await expect(runGuard({ RELEASE_OPERATION: "other" })).rejects.toThrow(
       "operation",
     );
   });

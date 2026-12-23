@@ -219,7 +219,7 @@ describe("local settings", () => {
     expect(resolved.env.ARC_BUILD_REVISION).toBe("unreleased");
     expect(plan("dev", resolved.settings)[0]).not.toContain("--profile");
     await writeFile(envFile, `${dotenv(fixtureEnv)}\nARC_BUILD_REVISION=\n`);
-    expect(localSettings(envFile, fixtureEnv)).rejects.toThrow(
+    await expect(localSettings(envFile, fixtureEnv)).rejects.toThrow(
       "ARC_BUILD_REVISION",
     );
   });
@@ -243,7 +243,7 @@ describe("local settings", () => {
       "",
     ]) {
       await writeFile(envFile, dotenv({ ...env, ARC_WEBSITE_URL: website }));
-      expect(localSettings(envFile, {})).rejects.toThrow(
+      await expect(localSettings(envFile, {})).rejects.toThrow(
         "Invalid local configuration",
       );
     }

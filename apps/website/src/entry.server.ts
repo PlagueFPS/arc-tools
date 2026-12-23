@@ -1,44 +1,27 @@
-import { Effect, Option } from "effect";
-import { Server } from "foldkit/experimental";
-import * as Url from "foldkit/url";
+/// <reference types="effect/ui/html/HtmlServerViteDocument" />
+import { Layer, String as Str } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { KeyValueStore } from "effect/persistence";
+import { layerHttp } from "effect/ui/html/HtmlServerHttp";
+import { document } from "virtual:effect/ui/document";
 
-import { ApplicationBlock } from "./block";
-import { ApplicationRoute, urlToApplicationRoute } from "./route";
-import { enrollmentResponse } from "./server/routes.js";
-import { themeHead } from "./theme";
+import { App } from "./App";
+import { AppRoute } from "./routes";
+import { EnrollmentRoutes, PageMethodRoutes } from "./server/routes";
+import { themeHead } from "./theme/theme";
 
-export const prerenderPaths = ["/", "/connect"];
+const Pages = layerHttp(App, {
+  routes: AppRoute,
+  // The theme bootstrap must run before the stylesheet and the browser entry.
+  document: (page) =>
+    Str.replace("<!--theme-head-->", themeHead)(document(page)),
+}).pipe(
+  // Commands only run in the browser, so the server never uses these. They
+  // satisfy the requirements that the page's command Layers declare.
+  Layer.provide([FetchHttpClient.layer, KeyValueStore.layerMemory]),
+);
 
-export const renderDocument: Server.DocumentRenderer = (application, assets) =>
-  Server.renderDocument(application, assets, {
-    head: `<meta name="description" content="ARC Raiders answers, right in Twitch chat. Add ARCToolsBot to your Twitch channel or Discord server for item, crafting, and event commands."><meta name="referrer" content="no-referrer">${themeHead}`,
-  });
+export default Layer.mergeAll(Pages, PageMethodRoutes, EnrollmentRoutes);
 
-const render = Effect.fnUntraced(function* (request: Request) {
-  const response = yield* enrollmentResponse(request);
-
-  if (Option.isSome(response)) return Server.Responded(response.value);
-
-  if (request.method !== "GET" && request.method !== "HEAD") {
-    return Server.Responded(
-      new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } }),
-    );
-  }
-
-  const url = Option.getOrThrow(Url.fromString(request.url));
-
-  const application = yield* Server.renderToString(
-    ApplicationBlock,
-    { routing: {} },
-    { url: request.url },
-  );
-
-  return Server.Rendered(application, {
-    status: ApplicationRoute.guards.NotFound(urlToApplicationRoute(url))
-      ? 404
-      : 200,
-  });
-});
-
-export const renderPage = (request: Request): Promise<Server.EntryResult> =>
-  Effect.runPromise(render(request));
+/** Both pages render the same HTML for every visitor. */
+export const prerender = [AppRoute.Home.href(), AppRoute.Connect.href()];

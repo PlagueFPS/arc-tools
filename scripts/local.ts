@@ -428,13 +428,11 @@ export async function runPlan(
       if (process.platform === "win32") active.kill(signal);
       else process.kill(-active.pid, signal);
     } catch (error) {
-      if (
-        !(
-          Predicate.isError(error) &&
-          Predicate.hasProperty(error, "code") &&
-          error.code === "ESRCH"
-        )
-      )
+      if (!(
+        Predicate.isError(error) &&
+        Predicate.hasProperty(error, "code") &&
+        error.code === "ESRCH"
+      ))
         throw error;
     }
   };

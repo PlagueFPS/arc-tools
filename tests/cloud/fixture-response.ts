@@ -21,14 +21,12 @@ export const acknowledgeReconstruction = Effect.fnUntraced(function* <A, E, R>(
     });
   const error = Cause.squash(result.cause);
 
-  if (
-    !(
-      Predicate.isTagged(error, "RpcCallError") &&
-      Predicate.hasProperty(error, "cause") &&
-      Predicate.isError(error.cause) &&
-      error.cause.message === reason
-    )
-  )
+  if (!(
+    Predicate.isTagged(error, "RpcCallError") &&
+    Predicate.hasProperty(error, "cause") &&
+    Predicate.isError(error.cause) &&
+    error.cause.message === reason
+  ))
     return yield* Effect.failCause(result.cause);
 
   return HttpServerResponse.empty({ status: 204 });

@@ -3,14 +3,12 @@ import {
   effectNative,
   recommended,
 } from "@effect/tsgo/oxlint-presets";
-import foldkit from "@foldkit/oxlint-plugin";
 import { defineConfig } from "oxlint";
 
 export default defineConfig({
   extends: [recommended, effectNative, antipattern],
   plugins: ["typescript", "unicorn", "oxc"],
   jsPlugins: [
-    { name: "foldkit", specifier: "@foldkit/oxlint-plugin" },
     { name: "anti-slop", specifier: "./tools/oxlint/anti-slop/index.ts" },
     {
       name: "anti-slop-effect",
@@ -18,6 +16,7 @@ export default defineConfig({
     },
   ],
   rules: {
+    "effecttsgo/experimental-api-usage": "off",
     "effecttsgo/unstable-api-usage": "off",
     "effecttsgo/prefer-barrel-import": "warn",
     "effecttsgo/prefer-schema-tagged-error": "warn",
@@ -53,18 +52,6 @@ export default defineConfig({
     {
       files: ["**/*.test.ts", "**/*.test.tsx", "**/*.spec.ts", "**/*.spec.tsx"],
       rules: { "effecttsgo/async-function": "off" },
-    },
-    {
-      files: [
-        "apps/website/src/*.ts",
-        "apps/website/src/view/**/*.ts",
-        "apps/website/src/components/**/*.ts",
-        "apps/website/src/domain/**/*.ts",
-      ],
-      rules: {
-        ...foldkit.configs.recommended.rules,
-        "foldkit/prefer-effect-module-names": "off",
-      },
     },
   ],
   ignorePatterns: [

@@ -157,7 +157,7 @@ test("cleanup refuses a live local listener and removes only stopped runtime fil
       await Bun.file(new URL("resources.json", directory)).exists(),
     ).toBeTrue();
     await cleanupLocalTest(directory, stage);
-    expect(
+    await expect(
       cleanupLocalTest(directory, "test-tenant-aaaaaaaaaaaa"),
     ).rejects.toThrow("mismatch");
   } finally {
