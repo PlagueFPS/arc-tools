@@ -39,6 +39,7 @@ import { TestClock } from "effect/testing";
 
 import { BotApi } from "../../apps/bot/src/api.js";
 import { EnvironmentConfig } from "../../apps/bot/src/config.js";
+import { ConfirmedSubscriptions } from "../../apps/bot/src/confirmed-subscriptions.js";
 import { ingressHandlers } from "../../apps/bot/src/ingress.js";
 import { operatorHandlers } from "../../apps/bot/src/operator.js";
 import { discordResponse } from "../../apps/bot/src/presentation.js";
@@ -141,6 +142,7 @@ const fixture = Effect.fnUntraced(function* (
       Layer.succeed(Suggestions, { suggest: () => Effect.succeed([]) }),
     ),
     Layer.provide(Layer.succeed(Clock.Clock, h.clock)),
+    Layer.provide(ConfirmedSubscriptions.layer),
     Layer.provide(cryptoLayer),
     Layer.provide(HttpServer.layerServices),
   );

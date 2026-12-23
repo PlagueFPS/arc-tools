@@ -31,6 +31,7 @@ import {
   twitchEvent,
 } from "../../../tests/cloud/signatures.js";
 import { BotApi } from "../src/api.js";
+import { ConfirmedSubscriptions } from "../src/confirmed-subscriptions.js";
 import { ingressHandlers } from "../src/ingress.js";
 import { operatorHandlers } from "../src/operator.js";
 import { Tenants } from "../src/tenant-contracts.js";
@@ -152,6 +153,7 @@ const fixture = Effect.fnUntraced(function* (worker: number) {
       ),
       Layer.provide(Layer.succeed(TwitchAccount, trustedAccount)),
       Layer.provide(Layer.succeed(Tenants, tenants)),
+      Layer.provide(ConfirmedSubscriptions.layer),
       Layer.provide(cryptoLayer),
       Layer.provide(
         Layer.succeed(Suggestions, { suggest: () => Effect.succeed([]) }),

@@ -19,6 +19,7 @@ import { HttpApiBuilder } from "effect/http-api";
 
 import { BotApi } from "./api.js";
 import { bindBotOrigin, buildRevision, runtimeConfig } from "./config.js";
+import { ConfirmedSubscriptions } from "./confirmed-subscriptions.js";
 import { ingressHandlers } from "./ingress.js";
 import { operatorHandlers } from "./operator.js";
 import { botOperations } from "./rpc.js";
@@ -85,6 +86,11 @@ export default Bot.make(
     // oxlint-disable-next-line effecttsgo/strict-effect-provide -- This Worker or Durable Object adapter is the composition root for its runtime services.
     const tenantClient = yield* bindTenants.pipe(Effect.provide(bindings));
 
+    const confirmed = yield* ConfirmedSubscriptions.pipe(
+      // oxlint-disable-next-line effecttsgo/strict-effect-provide -- This Worker adapter is the composition root, so every request in the isolate shares one memory.
+      Effect.provide(ConfirmedSubscriptions.layer),
+    );
+
     return {
       ...botOperations({
         account: client,
@@ -129,10 +135,15 @@ export default Bot.make(
               ),
             ),
             Layer.provide(
-              ingressHandlers({ ...config, callback, receivedAt }).pipe(
+              ingressHandlers({
+                ...config,
+                callback,
+                receivedAt,
+              }).pipe(
                 Layer.provide(Layer.succeed(TwitchAccount, account)),
                 Layer.provide(Layer.succeed(Tenants, tenants)),
                 Layer.provide(Layer.succeed(Suggestions, suggestions)),
+                Layer.provide(Layer.succeed(ConfirmedSubscriptions, confirmed)),
               ),
             ),
             Layer.provide(HttpRouter.disableLogger),
