@@ -3,13 +3,29 @@ import * as Alchemy from "alchemy";
 import { AlchemyContext } from "alchemy/AlchemyContext";
 import type { StackProps, StackServices } from "alchemy/Stack";
 import { Stage } from "alchemy/Stage";
-import { Config, Effect, Schema, String as Str } from "effect";
+import { Config, Effect, Layer, Schema, String as Str } from "effect";
 
+import { Bot } from "./apps/bot/src/bot.js";
 import { Stage as StageSchema, TestStage } from "./apps/bot/src/config.js";
-import BotLive, { Bot } from "./apps/bot/src/worker.js";
+import BotLive from "./apps/bot/src/worker.js";
 import { Website } from "./stacks/website.js";
 
 export { Website };
+
+/** Synthetic tenant stages deploy the instrumented Bot entry; every other stage deploys production. */
+const BotEntry = Layer.unwrap(
+  Effect.gen(function* () {
+    const stage = yield* Stage;
+
+    if (!Str.startsWith("test-tenant-")(stage)) return BotLive;
+
+    const { default: BotTest } = yield* Effect.promise(
+      () => import("./tests/cloud/bot-worker.js"),
+    );
+
+    return BotTest;
+  }),
+);
 
 export const makeStack = (
   options: StackProps<Cloudflare.Providers | StackServices>,
@@ -149,7 +165,7 @@ export const makeStack = (
         websiteUrl: website.url,
       };
       // oxlint-disable-next-line effecttsgo/strict-effect-provide -- This CLI or deployment entry point owns the composed layer scope.
-    }).pipe(Effect.provide(BotLive)),
+    }).pipe(Effect.provide(BotEntry)),
   );
 
 export default makeStack({
