@@ -4,8 +4,8 @@ import { guildInstallUrl } from "@arctools/discord/install";
 import { Stage } from "alchemy/Stage";
 import { Config, Effect } from "effect";
 
+import { Bot } from "../apps/bot/src/bot.js";
 import { configuredWebsiteOrigin } from "../apps/bot/src/config.js";
-import { Bot } from "../apps/bot/src/worker.js";
 
 export const Website = Effect.gen(function* () {
   const bot = yield* Bot;

@@ -20,6 +20,7 @@ import {
   HttpApiGroup,
 } from "effect/http-api";
 
+import { Bot } from "../../apps/bot/src/bot.js";
 import { runtimeConfig } from "../../apps/bot/src/config.js";
 import {
   DiscordReceipt,
@@ -32,7 +33,6 @@ import {
   tenantServiceLayer,
 } from "../../apps/bot/src/tenant.js";
 import type { TwitchAccountDO } from "../../apps/bot/src/twitch.js";
-import { Bot } from "../../apps/bot/src/worker.js";
 import {
   ArcCacheDO,
   bindData,
