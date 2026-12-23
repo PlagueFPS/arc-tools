@@ -601,8 +601,15 @@ test(
     if (!work || work.transport !== "twitch")
       return yield* Effect.die("Missing work");
     const { source: _source, ...legacy } = work;
+    f.values.clear();
     f.values.set("tenant:v1", { ...state, works: { legacy } });
-    const restored = yield* f.construct("reconstructed");
+
+    const restored = yield* f.construct(
+      "reconstructed",
+      f.source.data,
+      yield* f.open,
+    );
+
     yield* restored.recover();
     expect(f.snapshot().works.legacy).toMatchObject({
       kind: "terminal",

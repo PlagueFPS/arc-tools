@@ -16,13 +16,13 @@ import {
 } from "effect";
 
 import { WorkId } from "./contracts.js";
-import { DiscordResponse, encodedBytes } from "./presentation.js";
+import { DiscordResponse } from "./presentation.js";
 import { Invocation } from "./tenant-contracts.js";
 
 export const tenantPolicy = {
-  retained: 64,
+  retained: 1024,
   active: 8,
-  bytes: 120 * 1024,
+  rowBytes: 120 * 1024,
   reservation: 8 * 1024,
   retentionMs: 600_000,
   leaseMs: 4000,
@@ -130,6 +130,12 @@ export const TenantState = Schema.Struct({
   works: Schema.Record(Schema.String, Work),
 });
 
+/** The tenant fields shared by every work row. */
+export const TenantMeta = Schema.Struct({
+  tenant: TenantState.fields.tenant,
+  generation: TenantState.fields.generation,
+});
+
 // oxlint-disable-next-line effecttsgo/unnecessary-typeof-type -- This captures the schema type before the public mapped alias; using that alias here is circular.
 type Persisted = typeof TenantState.Type;
 
@@ -158,17 +164,10 @@ export function reclaim(state: TenantState, now: number) {
 export function fits(state: TenantState) {
   const works = Rec.values(state.works);
 
-  const reserved =
-    Arr.filter(
-      works,
-      (work) => !!(work.kind === "computing" || work.kind === "accepted"),
-    ).length * tenantPolicy.reservation;
-
   return (
     works.length <= tenantPolicy.retained &&
     Arr.filter(works, (work) => !!(work.kind !== "terminal")).length <=
-      tenantPolicy.active &&
-    encodedBytes(state) + reserved <= tenantPolicy.bytes
+      tenantPolicy.active
   );
 }
 
@@ -197,6 +196,7 @@ export function nextAlarm(state: TenantState): Option.Option<number> {
 
 export interface Store {
   readonly read: Effect.Effect<TenantState>;
+  /** Replace works rather than mutating them: only replaced works are written. */
   readonly update: <A>(f: (state: TenantState) => A) => Effect.Effect<A>;
 }
 
