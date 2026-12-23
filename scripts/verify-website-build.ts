@@ -1,30 +1,14 @@
 /* oxlint-disable effecttsgo/node-builtin-import -- The host adapter uses Node filesystem, path, or process APIs before an Effect runtime is available. */
-/* oxlint-disable effecttsgo/schema-sync -- The host adapter validates configuration and serializes native callbacks synchronously. */
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
-import { Schema, Array as Arr, String as Str, Option } from "effect";
+import { Array as Arr, String as Str, Option } from "effect";
 
 const directory = new URL("../apps/website/dist/", import.meta.url);
 
-const manifest = Schema.decodeUnknownSync(
-  Schema.Struct({
-    schemaVersion: Schema.Literal(1),
-    client: Schema.String,
-    server: Schema.String,
-    serverEntry: Schema.String,
-    prerendered: Schema.Array(Schema.String),
-  }),
-)(
-  JSON.parse(
-    await readFile(new URL("server/foldkit.build.json", directory), "utf8"),
-  ),
-);
-
-assert.deepEqual(manifest.prerendered, ["/", "/connect"]);
-
-assert.equal(manifest.serverEntry, "fetch.js");
+const position = (text: string, html: string) =>
+  Str.indexOf(text)(html).pipe(Option.getOrThrow);
 
 for (const { path, copy } of [
   {
@@ -32,7 +16,7 @@ for (const { path, copy } of [
     copy: "Give your Twitch chat and Discord server instant answers",
   },
   {
-    path: "connect/index.html",
+    path: "connect.html",
     copy: "Checking the connection session in this browser.",
   },
 ]) {
@@ -61,14 +45,19 @@ for (const { path, copy } of [
   }
 
   assert.ok(Str.includes(copy)(html), `${path} has public content`);
-  assert.ok(
-    Str.includes("data-foldkit-build=")(html),
-    `${path} carries a hydration identity`,
+  assert.match(
+    html,
+    /<script type="application\/json" id="state">\{/,
+    `${path} carries the state the browser hydrates`,
+  );
+  assert.match(
+    html,
+    /<script type="module"[^>]+src="\/assets\//,
+    `${path} loads the browser entry`,
   );
   assert.ok(
-    Option.getOrElse(Str.indexOf(copy)(html), () => -1) <
-      Option.getOrElse(Str.indexOf('<script type="module"')(html), () => -1),
-    `${path} renders before JavaScript`,
+    position("arctools-theme", html) < position('rel="stylesheet"', html),
+    `${path} picks the theme before its stylesheet loads`,
   );
   assert.ok(
     !Str.includes("/oauth/twitch/enroll/status")(html),
@@ -123,6 +112,14 @@ for (const script of scripts) {
   );
 }
 
+const server = await readFile(new URL("server/index.js", directory), "utf8");
+
+assert.doesNotMatch(
+  server,
+  /^import[^;]*"cloudflare:workers"/m,
+  "the server entry loads the Workers runtime only when a request needs it",
+);
+
 process.stdout.write(
-  `Verified two prerendered pages, native hydration, Tailwind, local fonts, and the browser/server boundary in ${fileURLToPath(directory)}\n`,
+  `Verified two prerendered pages, hydration state, Tailwind, local fonts, and the browser/server boundary in ${fileURLToPath(directory)}\n`,
 );

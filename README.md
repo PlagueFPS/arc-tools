@@ -17,7 +17,7 @@ ARC Raiders commands for Twitch chat and Discord guild slash commands. One Alche
 
 Discord exposes the same ten commands as `/loot`, `/buy`, and the other registry names. Guild slash successes are public. Errors are private initial responses. There is no unconditional deferral or later interaction-token POST.
 
-Use Bun **1.4.3**. Alchemy **2.0.0-beta.83**, Effect **4.0.4**, and the Cloudflare worker types are pinned in the manifests and lockfile.
+Use Bun **1.5.0**. Alchemy **2.0.0-beta.88**, Effect **4.2.1**, and the Cloudflare worker types are pinned in the manifests and lockfile.
 
 ```bash
 bun --version
@@ -41,7 +41,7 @@ Every PR, including forks, runs local infrastructure integration tests without c
 
 For development, deployment, Twitch authorization, health/status, and Discord registration, follow [the operator guide](docs/operator-guide.md). Copy [.env.example](.env.example) for public configuration placeholders and inject secrets privately.
 
-The website in `apps/website` uses Foldkit, Tailwind CSS, and foldcn components. Its home and connection pages are prerendered at build time. Run `bun run dev:web` for a standalone visual preview at `http://localhost:3000/`. Website owns OAuth and the browser session and calls Bot through a typed private service binding in the generated Worker. The native Foldkit development host runs in Node without that binding, so complete enrollment requires a binding-capable Worker runtime. See [the website architecture](docs/website-architecture.md).
+The website in `apps/website` uses Effect UI and Tailwind CSS. Its home and connection pages are prerendered at build time. Run `bun run dev:web` for a standalone visual preview at `http://localhost:3000/`. Website owns OAuth and the browser session and calls Bot through a typed private service binding. `bun run dev:local` runs Website in workerd with that binding, so enrollment works locally. The standalone preview runs in Node without it. See [the website architecture](docs/website-architecture.md).
 
 For public enrollment with a real test Twitch application, select the dedicated `bot` profile in `.env.local` and follow [local tunnel enrollment](docs/operator-guide.md#exercise-public-enrollment-through-a-local-tunnel). Only Bot needs an HTTPS tunnel for webhooks. Register `http://localhost:3000/oauth/twitch/callback` for local OAuth; the browser returns to Website on your computer.
 

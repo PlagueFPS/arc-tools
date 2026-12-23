@@ -20,8 +20,5 @@
     "hooks": "@/hooks"
   },
   "menuColor": "default",
-  "menuAccent": "subtle",
-  "registries": {
-    "@foldcn": "https://foldcn.elianiva.com/r/{name}.json"
-  }
+  "menuAccent": "subtle"
 }

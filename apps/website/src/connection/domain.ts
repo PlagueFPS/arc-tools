@@ -1,23 +1,32 @@
-import {
-  EnrollmentFailure,
-  EnrollmentStatus,
-} from "@arctools/twitch/enrollment";
+import { EnrollmentStatus } from "@arctools/twitch/enrollment";
+import type { EnrollmentFailure } from "@arctools/twitch/enrollment";
 import { Schema } from "effect";
-import { AsyncData } from "foldkit";
-import { defineTaggedUnion } from "foldkit/schema";
+import { UiSchema } from "effect/ui";
 
 export { EnrollmentStatus };
 
-export const RequestId = Schema.Int.pipe(Schema.brand("EnrollmentRequestId"));
-
-export const CheckError = defineTaggedUnion({
+/**
+ * What a request to the enrollment endpoints told us. `Absent` means this
+ * browser has no connection session. `Unavailable` says nothing about the
+ * channel, so it must never replace a known status.
+ */
+export const Reply = UiSchema.TaggedEnum({
+  Known: { status: EnrollmentStatus },
   Absent: {},
   Unavailable: {},
 });
 
-export type CheckError = typeof CheckError.Type;
+export type Reply = typeof Reply.Type;
 
-export const Enrollment = AsyncData.Schema(EnrollmentStatus, CheckError);
+/** What the page shows. `stale` marks a status the last refresh could not confirm. */
+export const Session = UiSchema.TaggedEnum({
+  Checking: {},
+  Known: { status: EnrollmentStatus, stale: Schema.Boolean },
+  Absent: {},
+  Unavailable: {},
+});
+
+export type Session = typeof Session.Type;
 
 const failureGuidance: Readonly<Record<typeof EnrollmentFailure.Type, string>> =
   {

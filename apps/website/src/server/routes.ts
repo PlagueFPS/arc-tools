@@ -1,4 +1,5 @@
-import { Effect, HashMap, Option } from "effect";
+import { Effect, HashMap, Layer, Option } from "effect";
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import { botClient, canonicalWebsiteOrigin } from "./bot.js";
 import { enrollmentHead, websiteHttp } from "./enrollment.js";
@@ -26,3 +27,43 @@ export const enrollmentResponse = Effect.fnUntraced(function* (
 
   return Option.some(yield* handler.value(request));
 });
+
+const enrollmentRoute = (path: HttpRouter.PathInput) =>
+  HttpRouter.add("*", path, (request) =>
+    HttpServerRequest.toWeb(request).pipe(
+      Effect.flatMap(enrollmentResponse),
+      Effect.map(
+        Option.match({
+          onNone: () => HttpServerResponse.empty({ status: 404 }),
+          // Raw keeps the response as written, including its Set-Cookie header.
+          onSome: (response) => HttpServerResponse.raw(response),
+        }),
+      ),
+    ),
+  );
+
+/**
+ * The browser's enrollment endpoints. They accept every method so each one can
+ * reject the wrong ones itself: the router would otherwise serve HEAD through
+ * the GET handler and create an enrollment intent.
+ */
+export const EnrollmentRoutes = Layer.mergeAll(
+  enrollmentRoute("/oauth/twitch/enroll"),
+  enrollmentRoute("/oauth/twitch/enroll/status"),
+  enrollmentRoute("/oauth/twitch/enroll/leave"),
+  enrollmentRoute("/oauth/twitch/callback"),
+);
+
+const pageMethodNotAllowed = HttpServerResponse.empty({
+  status: 405,
+  headers: { Allow: "GET, HEAD" },
+});
+
+/** Pages are read-only. Without these the router answers 404. */
+export const PageMethodRoutes = Layer.mergeAll(
+  HttpRouter.add("POST", "/*", pageMethodNotAllowed),
+  HttpRouter.add("PUT", "/*", pageMethodNotAllowed),
+  HttpRouter.add("PATCH", "/*", pageMethodNotAllowed),
+  HttpRouter.add("DELETE", "/*", pageMethodNotAllowed),
+  HttpRouter.add("OPTIONS", "/*", pageMethodNotAllowed),
+);

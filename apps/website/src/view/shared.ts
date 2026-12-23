@@ -1,10 +1,15 @@
-import { Array as Arr } from "effect";
-import type { Html } from "foldkit/html";
+import type { Html } from "effect/ui/html";
 
 import { buttonVariants } from "../components/ui/button";
-import type { ApplicationViewBuilder } from "../composition";
 import { cn } from "../lib/utils";
-import { enrollmentPath } from "../route";
+import { enrollmentPath } from "../routes";
+
+/**
+ * The `rel` that keeps a link out of the client router. Enrollment needs it
+ * because the Worker serves that path. In-page links need it because the router
+ * scrolls to a `#hash` without moving keyboard focus there, as the browser does.
+ */
+export const nativeNavigation = "external";
 
 export const wrap =
   "mx-auto w-[min(1180px,calc(100%-80px))] max-[900px]:w-[calc(100%-40px)]";
@@ -19,24 +24,18 @@ export const pageTitle =
 
 export const primaryButton = buttonVariants({ size: "lg" });
 
-export const eyebrow = (
-  { children }: { children: Html | string | ReadonlyArray<Html | string> },
-  h: ApplicationViewBuilder,
-): Html =>
-  h.p(
-    [
-      h.Class(
-        "flex items-center gap-2 text-[10px] font-bold leading-[1.7] tracking-[1.8px] text-foreground",
-      ),
-    ],
-    Arr.isArray<typeof children>(children) ? children : [children],
+export const Eyebrow = <M>(h: Html.H<M>) =>
+  h.p.class(
+    "flex items-center gap-2 text-[10px] font-bold leading-[1.7] tracking-[1.8px] text-foreground",
   );
 
-export const connectLink = (
-  { className = "" }: { className?: string },
-  h: ApplicationViewBuilder,
-): Html =>
-  h.a(
-    [h.Href(enrollmentPath), h.Class(cn(primaryButton, className))],
-    ["Connect Twitch", h.span([h.AriaHidden(true)], ["↗"])],
-  );
+/** Starts enrollment with a full page load, since the Worker answers with a redirect to Twitch. */
+export const ConnectLink = <M>(h: Html.H<M>) =>
+  h.a
+    .attr("href", enrollmentPath)
+    .attr("rel", nativeNavigation)
+    .class(primaryButton)
+    .children(
+      "Connect Twitch",
+      h.span.attr("aria-hidden", "true").children("↗"),
+    );

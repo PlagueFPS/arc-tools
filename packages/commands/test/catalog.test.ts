@@ -8,6 +8,8 @@ import {
 import {
   Schema,
   Option,
+  Order,
+  pipe,
   Array as Arr,
   Record as Rec,
   String as Str,
@@ -61,8 +63,16 @@ test("catalog names drive runtime recognition and every example fills its option
         deadline: 0,
       }),
     ).toBe(true);
-    expect(Rec.keys<string, string>(command.exampleArguments).sort()).toEqual(
-      Arr.map(command.slashOptions, (option) => option.name).sort(),
+    expect(
+      pipe(
+        Rec.keys<string, string>(command.exampleArguments),
+        Arr.sort(Order.String),
+      ),
+    ).toEqual(
+      pipe(
+        Arr.map(command.slashOptions, (option) => option.name),
+        Arr.sort(Order.String),
+      ),
     );
     expect(
       Arr.every(

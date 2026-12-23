@@ -1,7 +1,5 @@
-import { Button as FoldkitButton } from "@foldkit/ui";
 import { cva, type VariantProps } from "cva";
-import { Array as Arr } from "effect";
-import type { Attribute, Html, HtmlBuilder } from "foldkit/html";
+import type { Html } from "effect/ui/html";
 
 const buttonBase =
   "focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 rounded-lg border border-transparent bg-clip-padding text-sm font-medium focus-visible:ring-3 aria-invalid:ring-3 active:not-aria-[haspopup]:translate-y-px [&_svg:not([class*='size-'])]:size-4 group/button inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-all outline-none select-none [&_svg]:pointer-events-none [&_svg]:shrink-0 disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-disabled:pointer-events-none data-disabled:opacity-50";
@@ -38,45 +36,12 @@ export const buttonVariants = cva({
   defaultVariants: { variant: "default", size: "default" },
 });
 
-export type ButtonConfig<M> = VariantProps<typeof buttonVariants> &
-  Readonly<{
-    onClick?: M;
-    isDisabled?: boolean;
-    type?: "button" | "submit" | "reset";
-    isAutofocus?: boolean;
-    className?: string;
-    /** Extra attributes merged onto the button element (ids, handlers,
-     *  popover anchors, …). */
-    attributes?: ReadonlyArray<Attribute<M>>;
-  }>;
+export type ButtonOptions = VariantProps<typeof buttonVariants> &
+  Readonly<{ className?: string }>;
 
-export type ButtonLabel = Html | string | ReadonlyArray<Html | string>;
-
-/** Styled button built on the @foldkit/ui Button helper. */
-export const button = <M>(
-  config: ButtonConfig<M>,
-  label: ButtonLabel,
-  h: HtmlBuilder<M>,
-): Html =>
-  FoldkitButton.view<M>(
-    {
-      ...config,
-      toView: (attributes) =>
-        h.button(
-          [
-            ...attributes.button,
-            h.Class(
-              buttonVariants({
-                variant: config.variant,
-                size: config.size,
-                className: config.className,
-              }),
-            ),
-            h.DataAttribute("slot", "button"),
-            ...(config.attributes ?? []),
-          ],
-          Arr.isArray<typeof label>(label) ? label : [label],
-        ),
-    },
-    h,
-  );
+/** A styled button. Chain attributes, handlers and children onto it. */
+export const Button = <M>(h: Html.H<M>, options: ButtonOptions = {}) =>
+  h.button
+    .attr("type", "button")
+    .attr("data-slot", "button")
+    .class(buttonVariants(options));

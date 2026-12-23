@@ -331,7 +331,7 @@ test("Website defaults to localhost outside prod and only prod pins its actual s
     ).toBe("http://localhost:3000");
   }
 
-  expect(
+  await expect(
     Effect.runPromise(
       configuredWebsiteOrigin.pipe(
         Effect.provideService(

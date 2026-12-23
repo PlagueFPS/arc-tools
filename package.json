@@ -5,7 +5,7 @@
     "apps/*",
     "packages/*"
   ],
-  "packageManager": "bun@1.4.4",
+  "packageManager": "bun@1.5.0",
   "scripts": {
     "build": "turbo run build",
     "test": "turbo run test && bun --no-env-file test ./tests/cloud/fixture-http.test.ts ./tests/cloud/fixture-journey.test.ts ./tests/cloud/fixture-routing.test.ts ./tests/cloud/fixture-timing.test.ts ./tests/cloud/fixture-response.test.ts ./tests/cloud/discord-failure.test.ts ./tests/cloud/alarm-attribution.test.ts ./scripts/local.test.ts ./scripts/local-infrastructure.test.ts ./scripts/alchemy-loader.test.ts ./scripts/preview.test.ts ./scripts/preview-workflows.test.ts ./tests/website/enrollment.test.ts",
@@ -32,42 +32,41 @@
   },
   "devDependencies": {
     "@arctools/arc-data": "workspace:*",
-    "@alchemy.run/cloudflare": "2.0.0-beta.85",
-    "@alchemy.run/github": "2.0.0-beta.85",
+    "@alchemy.run/cloudflare": "2.0.0-beta.88",
+    "@alchemy.run/github": "2.0.0-beta.88",
     "@arctools/bot-contracts": "workspace:*",
     "@arctools/discord": "workspace:*",
     "@arctools/twitch": "workspace:*",
     "@arctools/utils": "workspace:*",
-    "@cloudflare/workers-types": "5.20261015.1",
-    "@distilled.cloud/cloudflare": "1.0.0-rc.18",
+    "@cloudflare/workers-types": "5.20261217.1",
+    "@distilled.cloud/cloudflare": "1.0.0-rc.23",
     "@effect/language-service": "^0.87.5",
-    "@effect/platform-bun": "4.1.0",
-    "@effect/platform-node": "4.1.0",
-    "@effect/tsgo": "0.61.0",
-    "@foldkit/oxlint-plugin": "0.15.3-canary.1f6776fa7ece",
-    "@oxlint/plugins": "1.88.0",
-    "@types/bun": "1.4.3",
-    "alchemy": "2.0.0-beta.85",
-    "effect": "4.1.0",
-    "oxfmt": "0.73.0",
-    "oxlint": "1.88.0",
-    "oxlint-tsgolint": "7.0.2004",
-    "tsrs": "0.20.0-ts7.1.0-beta",
-    "turbo": "^2.8.15",
-    "typescript": "7.0.2",
-    "@alchemy.run/test": "2.0.0-beta.85"
+    "@effect/platform-bun": "4.2.1",
+    "@effect/platform-node": "4.2.1",
+    "@effect/tsgo": "0.79.0",
+    "@oxlint/plugins": "1.98.0",
+    "@types/bun": "1.5.0",
+    "alchemy": "2.0.0-beta.88",
+    "effect": "4.2.1",
+    "oxfmt": "0.84.0",
+    "oxlint": "1.98.0",
+    "oxlint-tsgolint": "7.1.2000",
+    "tsrs": "7.1.0",
+    "turbo": "^2.11.17",
+    "typescript": "7.1.2",
+    "@alchemy.run/test": "2.0.0-beta.88"
   },
   "overrides": {
-    "@effect/platform-node-shared": "4.1.0",
-    "@effect/sql-sqlite-do": "4.1.0",
-    "@effect/sql-d1": "4.1.0",
-    "effect": "4.1.0",
-    "@effect/platform-browser": "4.1.0",
-    "@effect/platform-node": "4.1.0"
+    "@effect/platform-node-shared": "4.2.1",
+    "@effect/sql-sqlite-do": "4.2.1",
+    "@effect/sql-d1": "4.2.1",
+    "effect": "4.2.1",
+    "@effect/platform-browser": "4.2.1",
+    "@effect/platform-node": "4.2.1"
   },
   "type": "module",
   "patchedDependencies": {
-    "alchemy@2.0.0-beta.85": "patches/alchemy@2.0.0-beta.85.patch",
-    "@alchemy.run/cloudflare@2.0.0-beta.85": "patches/@alchemy.run%2Fcloudflare@2.0.0-beta.85.patch"
+    "alchemy@2.0.0-beta.88": "patches/alchemy@2.0.0-beta.88.patch",
+    "@alchemy.run/cloudflare@2.0.0-beta.88": "patches/@alchemy.run%2Fcloudflare@2.0.0-beta.88.patch"
   }
 }

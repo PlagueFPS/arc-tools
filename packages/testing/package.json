@@ -12,11 +12,11 @@
   },
   "dependencies": {
     "@arctools/utils": "workspace:*",
-    "effect": "4.1.0",
+    "effect": "4.2.1",
     "@arctools/arc-data": "workspace:*"
   },
   "devDependencies": {
     "@arctools/typescript-config": "workspace:*",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   }
 }

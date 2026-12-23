@@ -291,7 +291,7 @@ describe("resident preview reconciliation", () => {
       2,
     );
     const open = fixture([pr()]);
-    expect(
+    await expect(
       reconcilePreview({ action: "cleanup", preview }, open.operations),
     ).rejects.toThrow("closed PR");
     expect(open.calls).toEqual(["read"]);
@@ -300,12 +300,12 @@ describe("resident preview reconciliation", () => {
       throw new Error("strict cleanup failed");
     };
 
-    expect(
+    await expect(
       reconcilePreview({ action: "cleanup", preview }, failed.operations),
     ).rejects.toThrow("strict cleanup failed");
     expect(failed.publications).toEqual([]);
     const unavailable = fixture([]);
-    expect(
+    await expect(
       reconcilePreview(
         { action: "deploy", preview, checked },
         unavailable.operations,
@@ -319,7 +319,7 @@ describe("resident preview reconciliation", () => {
       throw new Error("wrong revision");
     };
 
-    expect(
+    await expect(
       reconcilePreview({ action: "deploy", preview, checked }, f.operations),
     ).rejects.toThrow("wrong revision");
     expect(
@@ -330,7 +330,7 @@ describe("resident preview reconciliation", () => {
       stage: preview.stage,
       url: origin ? "https://changed.invalid" : "https://fixture.invalid",
     });
-    expect(
+    await expect(
       reconcilePreview(
         { action: "deploy", preview, checked },
         changing.operations,
@@ -728,7 +728,7 @@ describe("native preview HTTP boundary", () => {
         new Response(""),
       ]) {
         response = invalid;
-        expect(Effect.runPromise(http.readPr())).rejects.toThrow();
+        await expect(Effect.runPromise(http.readPr())).rejects.toThrow();
       }
 
       expect(calls).toBe(4);
@@ -765,7 +765,7 @@ describe("native preview HTTP boundary", () => {
 
       try {
         const http = await makeHttp(server.url.origin);
-        expect(Effect.runPromise(http.publish("result"))).rejects.toThrow(
+        await expect(Effect.runPromise(http.publish("result"))).rejects.toThrow(
           existing
             ? "GitHub PATCH issues/comments/123: HTTP 503"
             : "GitHub POST issues/10/comments: HTTP 503",
@@ -904,7 +904,7 @@ describe("native preview HTTP boundary", () => {
       try {
         const http = await makeHttp(server.url.origin);
         const clock = await Effect.runPromise(fastPollingClock(sleeps));
-        expect(
+        await expect(
           Effect.runPromise(
             http
               .health(server.url.origin, checked)
@@ -1143,7 +1143,7 @@ test("a rejected GitHub status aborts an unread streaming error body", async () 
 
   try {
     const http = await makeHttp(server.url.origin);
-    expect(Effect.runPromise(http.readPr())).rejects.toThrow(
+    await expect(Effect.runPromise(http.readPr())).rejects.toThrow(
       "GitHub GET pulls/10: HTTP 503",
     );
     await aborted.promise;
