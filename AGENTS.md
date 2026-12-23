@@ -4,25 +4,31 @@ A Twitch and Discord bot for ARC Raiders, and its website. One Alchemy stack dep
 
 ## Where things are
 
-| To change                                                 | Go to                                              |
-| --------------------------------------------------------- | -------------------------------------------------- |
-| What a command answers                                    | `packages/commands/src/handlers/`                  |
-| Which commands exist, their names and options             | `packages/commands/src/catalog.ts`                 |
-| Item, trader and event data, and how it is cached         | `packages/arc-data/src/`                           |
-| How a Twitch or Discord request is verified and read      | `apps/bot/src/ingress/`                            |
-| How a command is run once, retried and recovered          | `apps/bot/src/tenant/`                             |
-| How a reply is formatted                                  | `apps/bot/src/presentation.ts`                     |
-| Twitch sign-in, subscriptions, sending and channel status | `packages/twitch/src/`                             |
-| Discord command registration and install links            | `packages/discord/src/`                            |
-| Setup and status endpoints for the operator               | `apps/bot/src/operator/`, `scripts/ops.ts`         |
-| Pages and browser behavior                                | `apps/website/` (read its `AGENTS.md` first)       |
-| What Website may call on Bot                              | `packages/bot-contracts/`, `apps/bot/src/rpc.ts`   |
-| What gets deployed                                        | `alchemy.run.ts`, `stacks/`, `apps/bot/src/bot.ts` |
-| Environment variables                                     | `apps/bot/src/config.ts`, `.env.example`           |
+| To change                                                | Go to                                                  |
+| -------------------------------------------------------- | ------------------------------------------------------ |
+| What a command answers                                   | `packages/commands/src/handlers/`                      |
+| Which commands exist, their names and options            | `packages/commands/src/catalog.ts`                     |
+| Item, trader and event data, and how it is cached        | `packages/arc-data/src/`                               |
+| How a Twitch or Discord request is verified and read     | `apps/bot/src/ingress/`                                |
+| How a command is run once, retried and recovered         | `apps/bot/src/tenant/`                                 |
+| How a reply is formatted                                 | `apps/bot/src/presentation.ts`                         |
+| Connecting, checking or leaving a channel on the website | `packages/twitch/src/account/enrollment.ts`            |
+| Sending a Twitch reply                                   | `packages/twitch/src/account/dispatch.ts`              |
+| Any other Twitch account behavior                        | `packages/twitch/src/account/` (start at `account.ts`) |
+| How the Twitch account is stored and called              | `packages/twitch/src/cloudflare.ts`                    |
+| Requests to the Twitch API                               | `packages/twitch/src/provider.ts`                      |
+| Discord command registration and install links           | `packages/discord/src/`                                |
+| Setup and status endpoints for the operator              | `apps/bot/src/operator/`, `scripts/ops.ts`             |
+| Pages and browser behavior                               | `apps/website/` (read its `AGENTS.md` first)           |
+| What Website may call on Bot                             | `packages/bot-contracts/`, `apps/bot/src/rpc.ts`       |
+| What gets deployed                                       | `alchemy.run.ts`, `stacks/`, `apps/bot/src/bot.ts`     |
+| Environment variables                                    | `apps/bot/src/config.ts`, `.env.example`               |
 
 A Twitch command goes through `ingress/twitch.ts` → the channel's Tenant object → `executeCommand` → the TwitchAccount object, which sends the reply. A Discord command goes through `ingress/discord.ts` → the server's Tenant object → `executeCommand`, and the answer is the HTTP response.
 
 `apps/bot/src/tenant/` and the Twitch account each separate the logic from its Durable Object: logic works on a state value through a small store service, and a storage module saves that state. Test logic with the in-memory fixtures, not a Durable Object.
+
+In `packages/twitch/src/account/`, `account.ts` wires the operations together and `channels.ts` holds the rules they share, such as when a channel is ready. An operation must check ownership again after every call to Twitch, because state can change while it waits.
 
 ## Tests
 

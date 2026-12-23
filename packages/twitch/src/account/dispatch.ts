@@ -1,5 +1,4 @@
-import { randomUUID as secureRandomUUID } from "@arctools/utils/http";
-import { digest } from "@arctools/utils/http";
+import { randomUUID as secureRandomUUID, digest } from "@arctools/utils/http";
 import {
   Clock,
   Effect,
@@ -11,68 +10,26 @@ import {
   Record as Rec,
 } from "effect";
 
-import type { AccountIdentity } from "./account.js";
-import {
-  AccountError,
-  type AccountStatus,
-  Dispatch,
-  type DispatchOutcome,
-} from "./contracts.js";
-import type { TwitchProvider } from "./provider.js";
-import { Deadline } from "./schemas.js";
-import {
-  type AccountState,
-  type AccountStore,
-  type ChannelDispatchState,
-  desiredChannels,
-  policy,
-  reclaimSend,
-  reserveAt,
-  type SharedAccount,
-} from "./state.js";
-
-interface DispatchDependencies {
-  /** Identifies this activation, so an interrupted send is never repeated. */
-  readonly instance: string;
-  readonly senderKind: AccountIdentity["senderKind"];
-  readonly store: typeof AccountStore.Service;
-  readonly provider: typeof TwitchProvider.Service;
-  readonly isCurrent: (state: Pick<AccountState, "revision">) => boolean;
-  readonly decideChannel: (
-    state: ChannelDispatchState,
-    id: string,
-  ) => { readonly kind: AccountStatus["setup"] };
-  /** Serializes work on one channel. */
-  readonly gated: <A, E, R>(
-    id: string,
-    operation: Effect.Effect<A, E, R>,
-  ) => Effect.Effect<A, E, R>;
-  readonly appToken: () => Effect.Effect<
-    { readonly token: string; readonly generation: string },
-    AccountError
-  >;
-  readonly invalidateSession: (
-    state: SharedAccount,
-    generation: string,
-  ) => void;
-}
+import { AccountError, Dispatch, type DispatchOutcome } from "../contracts.js";
+import { Deadline } from "../schemas.js";
+import type { AccountContext } from "./context.js";
+import type { AppCredentials } from "./credentials.js";
+import { desiredChannels, policy, reclaimSend, reserveAt } from "./state.js";
 
 /**
  * Sends one chat message at most once. The attempt is recorded before the
  * request leaves, so a repeated call returns the recorded outcome, and an
  * interrupted send becomes ambiguous instead of being sent again.
  */
-export const dispatchOperation = ({
-  instance,
-  senderKind,
-  store,
-  provider,
-  isCurrent,
-  decideChannel,
-  gated,
-  appToken,
-  invalidateSession,
-}: DispatchDependencies) => {
+export const dispatchOperation = (
+  { config, store, provider, rules, gates }: AccountContext,
+  { appToken, invalidateSession }: AppCredentials,
+  /** Identifies this activation, so an interrupted send is never repeated. */
+  instance: string,
+) => {
+  const { current, decideChannel } = rules;
+  const { gated } = gates;
+
   return Effect.fn("TwitchAccount.dispatch")(function* (
     input: Dispatch,
   ): Effect.fn.Return<DispatchOutcome, AccountError> {
@@ -130,7 +87,7 @@ export const dispatchOperation = ({
       if (first >= valid.deadline)
         return Option.some<DispatchOutcome>({ kind: "expired" });
 
-      if (!isCurrent(state))
+      if (!current(state))
         return Option.some<DispatchOutcome>({ kind: "rejected" });
 
       return Option.none<DispatchOutcome>();
@@ -252,7 +209,7 @@ export const dispatchOperation = ({
             }
 
             const channel = Arr.findFirst(
-              desiredChannels(state, senderKind),
+              desiredChannels(state, config.identity.senderKind),
               (channel) => !!(channel.id === valid.broadcasterId),
             );
 
