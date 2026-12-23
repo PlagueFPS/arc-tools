@@ -31,12 +31,12 @@ import {
   twitchEvent,
 } from "../../../tests/cloud/signatures.js";
 import { BotApi } from "../src/api.js";
-import { ConfirmedSubscriptions } from "../src/confirmed-subscriptions.js";
-import { ingressHandlers } from "../src/ingress.js";
-import { operatorHandlers } from "../src/operator.js";
-import { Tenants } from "../src/tenant-contracts.js";
-import { TenantStore } from "../src/tenant-state.js";
-import { makeTenant } from "../src/tenant.js";
+import { ConfirmedSubscriptions } from "../src/ingress/confirmed-subscriptions.js";
+import { ingressHandlers } from "../src/ingress/handlers.js";
+import { operatorHandlers } from "../src/operator/handlers.js";
+import { Tenants } from "../src/tenant/contracts.js";
+import { TenantStore } from "../src/tenant/state.js";
+import { makeTenant } from "../src/tenant/tenant.js";
 import {
   fixture as accountFixture,
   callback,

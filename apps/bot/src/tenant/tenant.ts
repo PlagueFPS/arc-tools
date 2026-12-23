@@ -1,6 +1,4 @@
-import * as Cloudflare from "@alchemy.run/cloudflare";
 import { ArcData } from "@arctools/arc-data";
-import { bindData } from "@arctools/arc-data/cloudflare";
 import { executeCommand } from "@arctools/commands";
 import {
   AttemptId,
@@ -9,11 +7,8 @@ import {
   Dispatch,
   TwitchAccount,
 } from "@arctools/twitch/server";
-import { randomUUID as secureRandomUUID } from "@arctools/utils/http";
-import { RuntimeContext } from "alchemy/RuntimeContext";
 import {
   Layer,
-  pipe,
   Context,
   Cause,
   Clock,
@@ -24,7 +19,6 @@ import {
   Predicate,
   Result,
   Schema,
-  Semaphore,
   Array as Arr,
   Record as Rec,
 } from "effect";
@@ -35,33 +29,24 @@ import {
   encodedBytes,
   friendlyFailure,
   twitchParts,
-} from "./presentation.js";
+} from "../presentation.js";
 import {
   Admission,
   DiscordReceipt,
   TenantError,
-  Tenants,
   TwitchReceipt,
-} from "./tenant-contracts.js";
-import {
-  TenantBoundaryObserver,
-  TenantDiagnostic,
-  TenantTrace,
-} from "./tenant-diagnostics.js";
+} from "./contracts.js";
+import { TenantDiagnostic, TenantTrace } from "./diagnostics.js";
 import {
   type Claim,
-  emptyTenant,
   fits,
-  nextAlarm,
   reclaim,
   sameClaim,
-  TenantMeta,
   TenantState,
   TenantStore,
   tenantPolicy,
   Work,
-} from "./tenant-state.js";
-import { bindAccount } from "./twitch.js";
+} from "./state.js";
 
 type TwitchComputing = Extract<
   Work,
@@ -785,346 +770,6 @@ export const makeTenant = Effect.fnUntraced(function* (options: {
   return { acceptTwitch, respondDiscord, recover };
 });
 
-type NativeStorage = Cloudflare.DurableObjectState["Service"]["storage"];
-
-export type TenantStorage = Pick<
-  NativeStorage,
-  "deleteAll" | "getAlarm" | "setAlarm" | "deleteAlarm"
-> & {
-  readonly delete: (
-    keys: string[],
-  ) => Effect.Effect<number, never, RuntimeContext>;
-  readonly list: (options: {
-    readonly prefix: string;
-  }) => Effect.Effect<Map<string, unknown>, never, RuntimeContext>;
-  readonly get: (key: string) => Effect.Effect<unknown, never, RuntimeContext>;
-  readonly put: <A>(
-    key: string,
-    value: A,
-  ) => Effect.Effect<void, never, RuntimeContext>;
-  readonly transaction: <A, R>(
-    effect: Effect.Effect<A, never, R>,
-  ) => Effect.Effect<
-    A,
-    Cloudflare.DurableObjectStorageError,
-    R | RuntimeContext
-  >;
-};
-
-const tenantKeys = {
-  /** The single record used before works had their own rows. */
-  legacy: "tenant:v1",
-  meta: "tenant:meta",
-  work: "tenant:work:",
-} as const;
-
-/** The most keys Durable Object storage deletes in one call. */
-const deleteBatch = 128;
-
-/** Reads the stored tenant. A legacy record wins over rows, which a rollback would leave behind it. */
-export const loadTenant = Effect.fnUntraced(function* (
-  storage: Pick<TenantStorage, "get" | "list">,
-) {
-  const legacy = yield* Schema.decodeUnknownEffect(
-    Schema.UndefinedOr(TenantState),
-  )(yield* storage.get(tenantKeys.legacy));
-
-  const meta = yield* Schema.decodeUnknownEffect(
-    Schema.UndefinedOr(TenantMeta),
-  )(yield* storage.get(tenantKeys.meta));
-
-  const stored = yield* storage.list({ prefix: tenantKeys.work });
-
-  const rows: TenantState["works"] = yield* Effect.forEach(
-    [...stored.values()],
-    (row) => Schema.decodeUnknownEffect(Work)(row),
-  ).pipe(Effect.map(Rec.fromIterableBy((work) => work.id)));
-
-  const state: TenantState = {
-    tenant: legacy?.tenant ?? meta?.tenant ?? null,
-    generation: Math.max(legacy?.generation ?? 0, meta?.generation ?? 0),
-    works: { ...rows, ...legacy?.works },
-  };
-
-  return { state, rows, legacy: Predicate.isNotUndefined(legacy) };
-}, Effect.orDie);
-
-type LoadedTenant = Effect.Success<ReturnType<typeof loadTenant>>;
-
-const saveTenant = Effect.fnUntraced(function* (
-  storage: TenantStorage,
-  loaded: LoadedTenant,
-  next: TenantState,
-) {
-  for (const [id, work] of Rec.toEntries(next.works)) {
-    if (work === loaded.rows[id]) continue;
-    const row = yield* Schema.encodeEffect(Work)(work).pipe(Effect.orDie);
-
-    if (encodedBytes(row) > tenantPolicy.rowBytes)
-      return yield* Effect.die("Tenant work is too large");
-    yield* storage.put(`${tenantKeys.work}${id}`, row);
-  }
-
-  const removed = pipe(
-    Rec.keys(loaded.rows),
-    Arr.filter((id) => !Rec.has(next.works, id)),
-    Arr.map((id) => `${tenantKeys.work}${id}`),
-  );
-
-  yield* Effect.forEach(
-    Arr.chunksOf(removed, deleteBatch),
-    (keys) => storage.delete(keys),
-    { discard: true },
-  );
-
-  if (
-    loaded.legacy ||
-    next.tenant !== loaded.state.tenant ||
-    next.generation !== loaded.state.generation
-  )
-    yield* storage.put(tenantKeys.meta, {
-      tenant: next.tenant,
-      generation: next.generation,
-    } satisfies typeof TenantMeta.Type);
-
-  if (loaded.legacy) yield* storage.delete([tenantKeys.legacy]);
-
-  const alarm = Option.getOrNull(nextAlarm(next));
-
-  if ((yield* storage.getAlarm()) !== alarm)
-    yield* Predicate.isNull(alarm)
-      ? storage.deleteAlarm()
-      : storage.setAlarm(alarm);
-});
-
-/**
- * Stores each work in its own row and keeps the decoded tenant in memory, so a
- * step writes only what it changed. One activation owns the storage at a time;
- * any failed write drops the memory and the next step reloads.
- */
-export const makeTenantStorage = Effect.fnUntraced(function* (
-  storage: TenantStorage,
-) {
-  const runtime = yield* RuntimeContext;
-  const writes = yield* Semaphore.make(1);
-  let memory = Option.none<LoadedTenant>();
-
-  const load = Effect.suspend(() =>
-    Option.match(memory, {
-      onNone: () => loadTenant(storage),
-      onSome: Effect.succeed,
-    }),
-  );
-
-  const loadForRead = load.pipe(
-    Effect.tap((loaded) =>
-      Effect.sync(() => {
-        memory = Option.some(loaded);
-      }),
-    ),
-    (effect) => writes.withPermit(effect),
-  );
-
-  return TenantStore.of({
-    read: Effect.suspend(() =>
-      Option.match(memory, {
-        onNone: () => loadForRead,
-        onSome: Effect.succeed,
-      }),
-    ).pipe(
-      Effect.map((loaded) => loaded.state),
-      Effect.provideService(RuntimeContext, runtime),
-    ),
-    update: (f) =>
-      storage
-        .transaction(
-          Effect.gen(function* () {
-            const loaded = yield* load;
-
-            const next: TenantState = {
-              ...loaded.state,
-              works: { ...loaded.state.works },
-            };
-
-            const result = f(next);
-
-            if (Rec.keys(next.works).length === 0) {
-              yield* storage.setAlarm((yield* Clock.currentTimeMillis) + 1000);
-
-              return { result, next: emptyTenant(), empty: true };
-            }
-
-            yield* saveTenant(storage, loaded, next);
-
-            return { result, next, empty: false };
-          }),
-        )
-        .pipe(
-          Effect.tap(({ empty }) =>
-            empty ? storage.deleteAll() : Effect.void,
-          ),
-          Effect.tap(({ next }) =>
-            Effect.sync(() => {
-              memory = Option.some({
-                state: next,
-                rows: next.works,
-                legacy: false,
-              });
-            }),
-          ),
-          Effect.onError(() =>
-            Effect.sync(() => {
-              memory = Option.none();
-            }),
-          ),
-          Effect.map(({ result }) => result),
-          (effect) => writes.withPermit(effect),
-          Effect.provideService(RuntimeContext, runtime),
-          Effect.orDie,
-        ),
-  });
-});
-
-export class TenantDO extends Cloudflare.DurableObject<TenantDO>()(
-  "Tenant",
-  Effect.gen(function* () {
-    const state = yield* Cloudflare.DurableObjectState;
-    const dataClient = yield* bindData;
-    const accountClient = yield* bindAccount;
-
-    // oxlint-disable-next-line effecttsgo/return-effect-in-gen -- Alchemy requires a deferred Effect from this first initialization or binding stage.
-    return Effect.gen(function* () {
-      const data = yield* dataClient;
-      const account = yield* accountClient;
-      const runtime = yield* RuntimeContext;
-
-      const store = yield* makeTenantStorage(state.storage);
-
-      const activation = yield* secureRandomUUID;
-
-      const tenant = yield* makeTenant({
-        activation,
-        launch: (effect) =>
-          state
-            .waitUntil(effect)
-            .pipe(Effect.provideService(RuntimeContext, runtime)),
-      }).pipe(
-        Effect.provideService(TenantStore, store),
-        Effect.provideService(ArcData, data),
-        Effect.provideService(TwitchAccount, account),
-      );
-
-      const reply = Effect.fnUntraced(function* <A>(
-        input: TwitchReceipt | DiscordReceipt,
-        effect: Effect.Effect<A, TenantError>,
-      ) {
-        let trace: TenantTrace = {
-          phase: "uncommitted",
-          code: "rpc-entry",
-          admissionDeltaMs: (yield* Clock.currentTimeMillis) - input.receivedAt,
-          cutoff:
-            input.receivedAt +
-            (Predicate.hasProperty(input, "guildId") ? 3000 : 10000),
-          activation,
-        };
-
-        const value = yield* effect.pipe(
-          Effect.match({
-            onSuccess: (value) => ({ kind: "success", value }) as const,
-            onFailure: (error) =>
-              ({ kind: "failure", code: error.code }) as const,
-          }),
-          Effect.provideService(TenantDiagnostic, {
-            admission: (value) => {
-              trace = value;
-            },
-            decision: (phase, code) => {
-              trace = { ...trace, phase, code };
-            },
-          }),
-        );
-
-        return { ...value, trace };
-      });
-
-      return {
-        acceptTwitch: (receipt: TwitchReceipt) =>
-          reply(receipt, tenant.acceptTwitch(receipt)),
-        respondDiscord: (receipt: DiscordReceipt) =>
-          reply(receipt, tenant.respondDiscord(receipt)),
-        alarm: () => tenant.recover(),
-      };
-    });
-  }),
-) {}
-
-export const bindTenants = Effect.gen(function* () {
-  const objects = yield* TenantDO;
-
-  // oxlint-disable-next-line effecttsgo/return-effect-in-gen -- Alchemy requires a deferred Effect from this first initialization or binding stage.
-  return Effect.gen(function* () {
-    const runtime = yield* RuntimeContext;
-    const observer = yield* TenantBoundaryObserver;
-
-    const decode = Effect.fnUntraced(function* <A, I, E>(
-      invoke: () => Effect.Effect<unknown, E, RuntimeContext>,
-      schema: Schema.Codec<A, I>,
-    ) {
-      observer.lookup();
-      const effect = invoke();
-      observer.rpc();
-
-      const raw = yield* effect.pipe(
-        Effect.provideService(RuntimeContext, runtime),
-        Effect.mapError(() => new TenantError({ code: "unavailable" })),
-      );
-
-      const response = yield* Schema.decodeUnknownEffect(
-        Schema.Union([
-          Schema.Struct({
-            kind: Schema.Literal("success"),
-            value: schema,
-            trace: TenantTrace,
-          }),
-          Schema.Struct({
-            kind: Schema.Literal("failure"),
-            code: TenantError.fields.code,
-            trace: TenantTrace,
-          }),
-        ]),
-      )(raw).pipe(
-        Effect.mapError(() => new TenantError({ code: "unavailable" })),
-      );
-
-      observer.result(response.trace);
-
-      if (response.kind === "failure")
-        return yield* new TenantError({ code: response.code });
-
-      return response.value;
-    });
-
-    return Tenants.of({
-      acceptTwitch: (receipt) =>
-        decode(
-          () =>
-            objects
-              .getByName(`twitch:${receipt.broadcasterId}`)
-              .acceptTwitch(receipt),
-          Admission,
-        ),
-      respondDiscord: (receipt) =>
-        decode(
-          () =>
-            objects
-              .getByName(`discord:${receipt.guildId}`)
-              .respondDiscord(receipt),
-          DiscordResponse,
-        ),
-    });
-  });
-});
-
 export class TenantService extends Context.Service<
   TenantService,
   Effect.Success<ReturnType<typeof makeTenant>>
@@ -1132,6 +777,3 @@ export class TenantService extends Context.Service<
 
 export const tenantServiceLayer = (options: Parameters<typeof makeTenant>[0]) =>
   Layer.effect(TenantService, makeTenant(options));
-
-export const tenantStorageLayer = (storage: TenantStorage) =>
-  Layer.effect(TenantStore, makeTenantStorage(storage));

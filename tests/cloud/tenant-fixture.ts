@@ -25,14 +25,16 @@ import { runtimeConfig } from "../../apps/bot/src/config.js";
 import {
   DiscordReceipt,
   TwitchReceipt,
-} from "../../apps/bot/src/tenant-contracts.js";
-import { TenantState, TenantStore } from "../../apps/bot/src/tenant-state.js";
+} from "../../apps/bot/src/tenant/contracts.js";
+import { TenantState, TenantStore } from "../../apps/bot/src/tenant/state.js";
 import {
   loadTenant,
   tenantStorageLayer,
+} from "../../apps/bot/src/tenant/storage.js";
+import {
   TenantService,
   tenantServiceLayer,
-} from "../../apps/bot/src/tenant.js";
+} from "../../apps/bot/src/tenant/tenant.js";
 import type { TwitchAccountDO } from "../../apps/bot/src/twitch.js";
 import {
   ArcCacheDO,

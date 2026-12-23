@@ -2,8 +2,8 @@ import { CommandExecution } from "@arctools/commands/schemas";
 import { BroadcasterId, ChatSource, ReplyId } from "@arctools/twitch/server";
 import { Context, type Effect, Schema } from "effect";
 
-import { GuildId, WorkId } from "./contracts.js";
-import type { DiscordResponse } from "./presentation.js";
+import { GuildId, WorkId } from "../contracts.js";
+import type { DiscordResponse } from "../presentation.js";
 
 export const Invocation = Schema.Struct({
   command: CommandExecution.fields.command,

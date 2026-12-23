@@ -25,7 +25,7 @@ import {
   encodedBytes,
   friendlyFailure,
 } from "../src/presentation.js";
-import { fits, tenantPolicy, TenantState } from "../src/tenant-state.js";
+import { fits, tenantPolicy, TenantState } from "../src/tenant/state.js";
 import {
   discordReceipt,
   tenantFixture,

@@ -47,6 +47,8 @@ For public enrollment with a real test Twitch application, select the dedicated 
 
 Start a Bot tunnel with `bun run tunnel --url http://localhost:1337` using the Bot port printed by Alchemy. Install `cloudflared` on your PATH first. For a new local tunnel session, set `ARC_BOT_URL` to the Bot tunnel origin in `.env.local`, run `bun run dev:local` in one terminal, and run `bun run setup:local` in another. Update the portal endpoints manually if the tunnel host changed. Keep setup's OAuth output private. Website defaults to `http://localhost:3000` outside production. Production requires `ARC_WEBSITE_URL` matching its HTTPS Worker origin. See [retiring personal-sender setup](docs/operator-guide.md#retire-personal-sender-setup) for obsolete token files and the grants still required by dedicated applications.
 
+[AGENTS.md](AGENTS.md) maps the repository, and [the documentation index](docs/README.md) says which documents are current.
+
 [Verification records](docs/verification/README.md) distinguish accepted implementation units from unperformed live-provider, privacy, token-expiry, CI, and cost gates. The intended launch is a few quiet channels and guilds. It carries no free-tier cost guarantee.
 
 Data comes from [Metaforge's ARC Raiders API](https://metaforge.app/arc-raiders). Existing command fixture behavior, including event selection boundaries, is preserved.

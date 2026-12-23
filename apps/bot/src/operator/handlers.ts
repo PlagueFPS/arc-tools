@@ -13,8 +13,8 @@ import {
 } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 
-import { BotApi } from "./api.js";
-import { Stage } from "./config.js";
+import { BotApi } from "../api.js";
+import { Stage } from "../config.js";
 import {
   OperatorUnauthorized,
   OperatorStageMismatch,
@@ -23,9 +23,9 @@ import {
   OperatorBusy,
   OperatorCapacityExceeded,
   OperatorOperationFailed,
-} from "./operator-errors.js";
+} from "./errors.js";
 
-export { OperatorBodyTooLarge } from "./operator-errors.js";
+export { OperatorBodyTooLarge } from "./errors.js";
 
 export const OperatorRequest = Schema.Struct({ stage: Stage });
 
