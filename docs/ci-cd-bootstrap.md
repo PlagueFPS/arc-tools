@@ -112,6 +112,7 @@ Set these public variables manually in environment `prod`, using the current wor
 
 - `TWITCH_SENDER_LOGIN` is the dedicated production bot login.
 - `TWITCH_CHANNEL_LOGINS` contains comma-separated lowercase channel logins, such as `channel_one,channel_two`. Do not enter a JSON array.
+- `TWITCH_OWNER_ID` is the numeric Twitch user ID that may open the website's owner page. It is public. Leave it out to close the page.
 - `TWITCH_CLIENT_ID` is the existing Twitch application client ID.
 - `DISCORD_PUBLIC_KEY` is the existing production Discord application public key.
 - `ARC_BOT_URL` is the exact Bot origin of the working production deployment.

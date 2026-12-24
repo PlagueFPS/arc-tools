@@ -11,9 +11,13 @@ const { handler: responseFor, dispose } = HttpRouter.toWebHandler(website, {
 
 afterAll(dispose);
 
-test.each(["/", "/connect"])(
+test.each([
+  ["/", "Ask chat where the loot is."],
+  ["/connect", "Checking the connection session in this browser."],
+  ["/owner", "Looking up the bot and its channels."],
+])(
   "%s renders public content without reading browser enrollment",
-  async (path) => {
+  async (path, copy) => {
     const network = vi
       .spyOn(globalThis, "fetch")
       .mockRejectedValue(new Error("Unexpected network call"));
@@ -27,11 +31,7 @@ test.each(["/", "/connect"])(
 
       const html = await response.text();
       expect(response.status).toBe(200);
-      expect(Str.replace(/<[^>]*>/g, "")(html)).toContain(
-        path === "/"
-          ? "Ask chat where the loot is."
-          : "Checking the connection session in this browser.",
-      );
+      expect(Str.replace(/<[^>]*>/g, "")(html)).toContain(copy);
       expect(html).not.toContain("private-fixture");
 
       const bootstrapIndex = Option.getOrThrow(
@@ -53,6 +53,7 @@ test.each([
   "/oauth/twitch/enroll",
   "/oauth/twitch/enroll/status",
   "/oauth/twitch/callback",
+  "/oauth/twitch/owner",
 ])("%s rejects HEAD and POST before starting enrollment", async (path) => {
   for (const method of ["HEAD", "POST"]) {
     const response = await responseFor(

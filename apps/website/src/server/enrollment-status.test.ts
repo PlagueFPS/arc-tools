@@ -33,6 +33,10 @@ for (const [label, cookie, error, expected] of [
         enrollmentComplete: () => Effect.die("unused"),
         completeOperatorOAuth: () => Effect.die("unused"),
         enrollmentLeave: () => Effect.die("Unexpected leave"),
+        ownerBegin: () => Effect.die("unused"),
+        ownerSignIn: () => Effect.die("unused"),
+        ownerStatus: () => Effect.die("unused"),
+        ownerRepair: () => Effect.die("unused"),
         enrollmentStatus: () => new AccountError({ code: error }),
       }),
     );

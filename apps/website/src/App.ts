@@ -11,6 +11,7 @@ import { Html, HtmlHead, HtmlSubscription } from "effect/ui/html";
 
 import { Connection } from "./connection/Connection";
 import { Landing } from "./landing/Landing";
+import { Owner } from "./owner/Owner";
 import { AppRoute } from "./routes";
 import {
   ApplyTheme,
@@ -112,6 +113,7 @@ export const AppNoDeps = Html.component({
       AppRoute.match(model.route, {
         Home: () => "ARCToolsBot · ARC Raiders chat bot",
         Connect: () => "Connection status · ARCToolsBot",
+        Owner: () => "Bot status · ARCToolsBot",
         NotFound: () => "Page not found · ARCToolsBot",
       }),
     ),
@@ -141,6 +143,7 @@ export const AppNoDeps = Html.component({
             Home: (route) => Landing(h, { key: AppRoute.printPath(route) }),
             Connect: (route) =>
               Connection(h, { key: AppRoute.printPath(route) }),
+            Owner: (route) => Owner(h, { key: AppRoute.printPath(route) }),
             NotFound: () => NotFound(h),
           }),
         ),

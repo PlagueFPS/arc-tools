@@ -1,4 +1,9 @@
-import type { TwitchAccount, TwitchEnrollment } from "@arctools/twitch/server";
+import type { OwnerView } from "@arctools/twitch/owner";
+import type {
+  AccountError,
+  TwitchAccount,
+  TwitchEnrollment,
+} from "@arctools/twitch/server";
 import type { Effect } from "effect";
 
 type DomainOperations = {
@@ -12,6 +17,16 @@ type DomainOperations = {
       "operator"
     >,
   ) => ReturnType<(typeof TwitchAccount.Service)["completeOAuth"]>;
+  /** Takes the sign-in state and returns the Twitch page to open. */
+  readonly ownerBegin: (state: string) => Effect.Effect<string, AccountError>;
+  /** Takes Twitch's code and returns a session. */
+  readonly ownerSignIn: (code: string) => Effect.Effect<string, AccountError>;
+  readonly ownerStatus: (
+    session: string,
+  ) => Effect.Effect<OwnerView, AccountError>;
+  readonly ownerRepair: (
+    session: string,
+  ) => Effect.Effect<OwnerView, AccountError>;
 };
 
 export type BotOperations<R = never> = {

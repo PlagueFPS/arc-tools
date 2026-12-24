@@ -19,6 +19,7 @@ A Twitch and Discord bot for ARC Raiders, and its website. One Alchemy stack dep
 | How Workers call the Twitch account object               | `packages/twitch/src/account/rpc.ts`, `client.ts`      |
 | Requests to the Twitch API                               | `packages/twitch/src/provider.ts`                      |
 | Discord command registration and install links           | `packages/discord/src/`                                |
+| Who may open the owner page, and what it can do          | `apps/bot/src/owner.ts`                                |
 | Setup and status endpoints for the operator              | `apps/bot/src/operator/`, `scripts/ops.ts`             |
 | Pages and browser behavior                               | `apps/website/` (read its `AGENTS.md` first)           |
 | What Website may call on Bot                             | `packages/bot-contracts/`, `apps/bot/src/rpc.ts`       |

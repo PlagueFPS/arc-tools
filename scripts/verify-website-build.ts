@@ -19,6 +19,10 @@ for (const { path, copy } of [
     path: "connect.html",
     copy: "Checking the connection session in this browser.",
   },
+  {
+    path: "owner.html",
+    copy: "Looking up the bot and its channels.",
+  },
 ]) {
   const html = await readFile(new URL(`client/${path}`, directory), "utf8");
 
@@ -60,12 +64,12 @@ for (const { path, copy } of [
     `${path} picks the theme before its stylesheet loads`,
   );
   assert.ok(
-    !Str.includes("/oauth/twitch/enroll/status")(html),
+    !/\/oauth\/twitch\/enroll\/status|\/api\/owner/.test(html),
     `${path} contains no status request`,
   );
   assert.ok(
-    !Str.includes("__Host-arctools-enrollment")(html),
-    `${path} contains no enrollment cookie`,
+    !Str.includes("__Host-arctools")(html),
+    `${path} contains no private cookie`,
   );
   assert.match(html, /<link[^>]+href="\/assets\/[^" ]+\.css"/);
 }
@@ -108,7 +112,7 @@ assert.ok(scripts.length > 0, "a browser entry was emitted");
 for (const script of scripts) {
   assert.doesNotMatch(
     script,
-    /__Host-arctools-enrollment|ARC_OPERATOR_SECRET|cloudflare:workers/,
+    /__Host-arctools|ARC_OPERATOR_SECRET|cloudflare:workers/,
   );
 }
 
@@ -121,5 +125,5 @@ assert.doesNotMatch(
 );
 
 process.stdout.write(
-  `Verified two prerendered pages, hydration state, Tailwind, local fonts, and the browser/server boundary in ${fileURLToPath(directory)}\n`,
+  `Verified three prerendered pages, hydration state, Tailwind, local fonts, and the browser/server boundary in ${fileURLToPath(directory)}\n`,
 );

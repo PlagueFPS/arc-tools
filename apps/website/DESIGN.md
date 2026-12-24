@@ -34,6 +34,7 @@ Archivo, one variable family. The `sign` and `sign-sm` utilities use its width a
 
 - On the home page it is a dial. Its stops are a kit RadioGroup and `landing/turnDial.ts` adds dragging. The chat sits under it: a stop plays its command there with a saved answer.
 - On the connection page the bands are the status: lit when chat is ready, faded when it is not, pulsing while a request runs.
+- On the owner page they show whether the bot itself can chat, in the same three states.
 - On the 404 page they are faded.
 
 ## The chat

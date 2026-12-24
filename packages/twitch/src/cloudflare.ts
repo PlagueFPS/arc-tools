@@ -14,3 +14,5 @@ export {
   type AccountRuntimeConfig,
   makeAccountRuntime,
 } from "./account/runtime.js";
+
+export { TwitchProvider, providerLayer } from "./provider.js";

@@ -173,6 +173,14 @@ Use `sync:discord` with `--preflight` and the usual stage, endpoint, and revisio
 
 Discord uses raw REST API requests for global command synchronization. Install the application in guilds with command permissions, and configure the interactions URL. Guild IDs come from signed interactions. There is no guild enrollment, guild allowlist, DM command mode, or Discord prefix bot.
 
+## Use the owner page
+
+Open `/owner` on the website and sign in with your own Twitch account. It shows whether the bot account and every channel are ready. **Repair bot** does the same as `ops setup`: it recreates missing subscriptions and returns a link for each account that must approve access. Open a link signed in to Twitch as that account, then repair again.
+
+`TWITCH_OWNER_ID` is the numeric Twitch user ID that may use the page. It isn't a secret: Twitch proves who signed in, and knowing the ID doesn't help anyone else. Without it, nobody can use the page. To find your ID, sign in there before setting it, and the page shows the ID of the account you used. In GitHub it is an environment variable of `prod` or `staging`, and it takes effect with the next release.
+
+A session lasts one hour. It is signed with a key derived from the Twitch client secret, so nothing is stored, and rotating that secret signs everyone out. **Sign out** removes it from the browser.
+
 ## Authorize and repair Twitch
 
 Export the public endpoint and revision arguments as described above. Then run:

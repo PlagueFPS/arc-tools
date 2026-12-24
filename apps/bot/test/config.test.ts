@@ -7,6 +7,7 @@ import {
   ConfigProvider,
   Effect,
   Layer,
+  Option,
   Redacted,
   Schema,
   String as Str,
@@ -220,6 +221,7 @@ for (const stage of ["local-enrollment", "staging"]) {
             DISCORD_BOT_TOKEN: "controlled-discord-token",
             DISCORD_PUBLIC_KEY: Str.repeat(64)("a"),
             OPERATOR_SECRET: "controlled-operator-secret",
+            TWITCH_OWNER_ID: "42",
           }),
         ),
       );
@@ -232,6 +234,7 @@ for (const stage of ["local-enrollment", "staging"]) {
         twitchClientId: "independent-test-application",
         channelLogins: ["development_channel", "other_channel"],
       });
+      expect(config.ownerId).toEqual(Option.some("42"));
     }),
   );
 }
@@ -257,11 +260,14 @@ effects.test(
           DISCORD_PUBLIC_KEY:
             "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
           OPERATOR_SECRET: "fixture-operator",
+          TWITCH_OWNER_ID: "",
         }),
       ),
     );
 
     expect(config.identity).toEqual(fixture);
+    // An unset GitHub variable arrives as an empty string.
+    expect(config.ownerId).toEqual(Option.none());
   }),
 );
 

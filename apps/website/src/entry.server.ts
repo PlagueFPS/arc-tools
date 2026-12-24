@@ -23,5 +23,9 @@ const Pages = layerHttp(App, {
 
 export default Layer.mergeAll(Pages, PageMethodRoutes, EnrollmentRoutes);
 
-/** Both pages render the same HTML for every visitor. */
-export const prerender = [AppRoute.Home.href(), AppRoute.Connect.href()];
+/** These pages render the same HTML for every visitor. */
+export const prerender = [
+  AppRoute.Home.href(),
+  AppRoute.Connect.href(),
+  AppRoute.Owner.href(),
+];

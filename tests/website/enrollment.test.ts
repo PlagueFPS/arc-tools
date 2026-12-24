@@ -167,6 +167,7 @@ const fixture = Effect.fnUntraced(function* (
               ),
             ),
         }),
+        owner: Effect.die("Enrollment never uses the owner client"),
         operatorSecret: Redacted.make("operator"),
       }),
     ),
@@ -874,6 +875,7 @@ test(
           botOperations({
             account: Effect.succeed(restored.service),
             enrollment: Effect.succeed(restored.enrollment),
+            owner: Effect.die("Enrollment never uses the owner client"),
             operatorSecret: Redacted.make("operator"),
           }),
         ),
