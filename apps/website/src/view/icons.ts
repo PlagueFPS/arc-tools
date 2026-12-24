@@ -15,21 +15,6 @@ export const PlatformIcon = <M>(h: Html.H<M>, platform: keyof typeof paths) =>
     .class("size-5 shrink-0 fill-current")
     .children(h.path.attr("d", paths[platform]));
 
-const markArcs = [
-  { fill: "var(--dusk-1)", d: "M0 24a16 16 0 0 1 32 0z" },
-  { fill: "var(--dusk-2)", d: "M3 24a13 13 0 0 1 26 0z" },
-  { fill: "var(--dusk-3)", d: "M6 24a10 10 0 0 1 20 0z" },
-  { fill: "var(--ground)", d: "M9 24a7 7 0 0 1 14 0z" },
-];
-
-/** The horizon, small. */
-export const BrandMark = <M>(h: Html.H<M>, className = "w-9") =>
-  h.svg
-    .attr("viewBox", "0 8 32 16")
-    .attr("aria-hidden", "true")
-    .class(className, "shrink-0")
-    .children(Arr.map(markArcs, ({ fill, d }) => h.path.attrs({ fill, d })));
-
 const strokes = {
   light: [
     "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8",

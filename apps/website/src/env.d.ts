@@ -1,4 +1,5 @@
 /// <reference types="@cloudflare/workers-types" />
+/// <reference types="vite/client" />
 
 import type { InferEnv } from "@alchemy.run/cloudflare/Bridge";
 import type { BotOperations } from "@arctools/bot-contracts";

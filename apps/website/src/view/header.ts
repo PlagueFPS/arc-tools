@@ -9,7 +9,8 @@ import {
   effectiveTheme,
   themeTransitionKey,
 } from "../theme/theme";
-import { BrandMark, Icon } from "./icons";
+import { BrandLogo } from "./brand";
+import { Icon } from "./icons";
 import { nativeNavigation, wrap } from "./shared";
 
 const iconMotion =
@@ -107,11 +108,8 @@ export const Header = <M>(
       h.a
         .attr("href", AppRoute.Home.href())
         .attr("aria-label", "ARCToolsBot home")
-        .class("sign-sm flex min-h-11 items-center gap-2.5 text-xl")
-        .children(
-          BrandMark(h),
-          h.span.class("max-[430px]:sr-only").children("ARCToolsBot"),
-        ),
+        .class("flex min-h-11 shrink-0 items-center")
+        .children(BrandLogo(h)),
       h.div.class("flex items-center gap-1 tablet:gap-2").children(
         h.nav
           .attr("aria-label", "Main navigation")

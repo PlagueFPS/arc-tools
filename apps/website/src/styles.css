@@ -55,8 +55,8 @@
  * follows the theme. "ground" is what lies below it and is always dark.
  */
 :root {
-  --background: #e4dfe7;
-  --foreground: #1b1020;
+  --background: #e3ecf7;
+  --foreground: #061321;
   --muted: color-mix(in srgb, var(--background) 88%, var(--foreground));
   --muted-foreground: color-mix(
     in srgb,
@@ -65,17 +65,17 @@
   );
   --border: color-mix(in srgb, var(--background) 80%, var(--foreground));
   --ring: var(--foreground);
-  --danger: #a32f3a;
+  --danger: #c8102e;
 
-  --signal: #f6b23c;
-  --signal-ink: #1b1020;
-  --dusk-1: #f6b23c;
-  --dusk-2: #dd7a34;
-  --dusk-3: #97403f;
-  --dusk-4: #512540;
+  --signal: #00dcff;
+  --signal-ink: #061321;
+  --dusk-1: #ffc800;
+  --dusk-2: #ff8a00;
+  --dusk-3: #ff4d1c;
+  --dusk-4: #f0142f;
 
-  --ground: #1b1020;
-  --ground-foreground: #efe8f0;
+  --ground: #061321;
+  --ground-foreground: #eef4fb;
   --ground-raised: color-mix(
     in srgb,
     var(--ground) 89%,
@@ -99,17 +99,17 @@
  */
 :root.dark {
   color-scheme: dark;
-  --background: #3a2a47;
-  --foreground: #efe8f0;
-  --ground: #130a18;
+  --background: #12294a;
+  --foreground: #eef4fb;
+  --ground: #040c17;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not(.light) {
     color-scheme: dark;
-    --background: #3a2a47;
-    --foreground: #efe8f0;
-    --ground: #130a18;
+    --background: #12294a;
+    --foreground: #eef4fb;
+    --ground: #040c17;
   }
 }
 
@@ -230,7 +230,7 @@
   }
 
   .horizon[data-signal="off"] .horizon-band:not(.horizon-ground) {
-    filter: saturate(0.12);
+    filter: saturate(0);
   }
 
   .horizon[data-signal="checking"] .horizon-band:not(.horizon-ground) {
