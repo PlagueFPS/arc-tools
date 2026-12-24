@@ -739,3 +739,85 @@ run(
     ).toBe("state");
   }),
 );
+
+const sweep = Effect.fnUntraced(function* (h: Harness) {
+  h.time(h.snapshot().sweepAt ?? 0);
+  yield* h.alarm;
+});
+
+for (const loss of ["disabled", "dropped"] as const)
+  run(
+    `the sweep replaces a subscription that Twitch ${loss} without a notice and keeps the other channels`,
+    Effect.fnUntraced(function* (h) {
+      yield* enroll(h);
+      yield* enroll(h, "500", "second_channel");
+      yield* ready(h);
+      const before = h.snapshot().subscriptions;
+      const lost = before["400"]?.id;
+      const removes = h.control.removes;
+
+      h.control.remote = Arr.flatMap(h.control.remote, (record) => {
+        if (record.id !== lost) return [record];
+
+        return loss === "dropped"
+          ? []
+          : [{ ...record, status: "notification_failures_exceeded" }];
+      });
+
+      yield* sweep(h);
+      expect(h.snapshot().lifecycle["400"]).toMatchObject({
+        kind: "installed",
+        recovery: { stage: 1 },
+      });
+      expect(h.snapshot().lifecycle["500"]).toMatchObject({ recovery: null });
+
+      h.time(h.now() + 60_000);
+      yield* h.alarm;
+      const after = h.snapshot().subscriptions;
+      expect(after["400"]?.id).not.toBe(lost);
+      expect(after["400"]?.status).toBe("enabled");
+      expect(after["500"]).toEqual(before["500"]);
+      expect(h.snapshot().lifecycle["400"]).toMatchObject({ recovery: null });
+      expect(h.control.removes).toBe(removes + 1);
+      expect((yield* h.account.dispatch(h.send("again", "400"))).kind).toBe(
+        "sent",
+      );
+    }),
+  );
+
+run(
+  "the sweep removes a channel whose owner revoked authorization without a notice",
+  Effect.fnUntraced(function* (h) {
+    const input = yield* enroll(h);
+    yield* ready(h);
+    h.control.remote = Arr.map(h.control.remote, (record) =>
+      record.condition.broadcaster_user_id === "400"
+        ? { ...record, status: "authorization_revoked" }
+        : record,
+    );
+    yield* sweep(h);
+    expect(h.snapshot().lifecycle["400"]?.kind).toBe("removed");
+    expect(yield* h.enrollment.status(input.session)).toEqual({
+      kind: "left",
+      login: "public_channel",
+    });
+  }),
+);
+
+run(
+  "a sweep whose listing was overtaken by another change recovers nothing",
+  Effect.fnUntraced(function* (h) {
+    yield* enroll(h);
+    yield* ready(h);
+    h.control.listStarted = yield* Deferred.make<void>();
+    h.control.listGate = yield* Deferred.make<void>();
+    h.control.remote = [];
+    h.time(h.snapshot().sweepAt ?? 0);
+    const alarm = yield* h.alarm.pipe(Effect.forkChild);
+    yield* Deferred.await(h.control.listStarted);
+    yield* observe(h, "200", "chat_user_banned");
+    yield* Deferred.succeed(h.control.listGate, undefined);
+    yield* Fiber.join(alarm);
+    expect(h.snapshot().lifecycle["400"]).toMatchObject({ recovery: null });
+  }),
+);
