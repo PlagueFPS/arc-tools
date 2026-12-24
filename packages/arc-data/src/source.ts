@@ -33,6 +33,8 @@ import {
 
 export const cachePolicy = {
   metadataFreshMs: 86_400_000,
+  /** Short, so a newly released item is found soon after someone asks for it. */
+  emptyFreshMs: 3_600_000,
   metadataFallbackMs: 604_800_000,
   scheduleFreshMs: 60_000,
   retryCooldownMs: 60_000,
