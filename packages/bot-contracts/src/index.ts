@@ -1,6 +1,8 @@
 import type { TwitchAccount, TwitchEnrollment } from "@arctools/twitch/server";
 import type { Effect } from "effect";
 
+import type { ChatAnswer, ChatLookup, ChatQuestion } from "./chat.js";
+
 type DomainOperations = {
   readonly enrollmentBegin: (typeof TwitchEnrollment.Service)["begin"];
   readonly enrollmentComplete: (typeof TwitchEnrollment.Service)["complete"];
@@ -12,6 +14,11 @@ type DomainOperations = {
       "operator"
     >,
   ) => ReturnType<(typeof TwitchAccount.Service)["completeOAuth"]>;
+  /** Runs a command for the website's chat. It touches no channel or account. */
+  readonly answerChat: (question: ChatQuestion) => Effect.Effect<ChatAnswer>;
+  readonly suggestNames: (
+    lookup: ChatLookup,
+  ) => Effect.Effect<ReadonlyArray<string>>;
 };
 
 export type BotOperations<R = never> = {

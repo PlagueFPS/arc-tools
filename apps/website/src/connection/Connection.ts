@@ -67,6 +67,7 @@ export const ConnectionNoDeps = Html.component({
     $.set({
       session: Session.Checking(),
       activity: "checking",
+      confirmingLeave: false,
       leaveFailed: false,
     }).run(checkEnrollment()),
   update: {
@@ -76,11 +77,13 @@ export const ConnectionNoDeps = Html.component({
             checkEnrollment(),
           )
         : $.model,
+    RequestedLeaveDialog: ($, { open }) => $.evolve({ confirmingLeave: open }),
     ClickedLeaveChannel: ($) =>
       $.model.activity !== "leaving" && mayLeave($.model.session)
         ? $.evolve({
             session: refreshing,
             activity: "leaving",
+            confirmingLeave: false,
             leaveFailed: false,
           })
             // A status read before the channel left would contradict the result.

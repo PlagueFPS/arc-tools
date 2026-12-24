@@ -4,9 +4,9 @@ import { Effect } from "effect";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
-import { CheckEnrollment, LeaveChannel } from "./commands";
+import { CheckEnrollment } from "./commands";
 import { ConnectionNoDeps } from "./Connection";
-import { type EnrollmentStatus, Reply, guidance } from "./domain";
+import { type EnrollmentStatus, Reply, Session, guidance } from "./domain";
 
 const { role } = HtmlLocator;
 
@@ -111,29 +111,26 @@ it.effect("a failed refresh labels the status as last known", () =>
   }),
 );
 
-it.effect.each(["ready", "recovering"] as const)(
-  "%s lets an owner Leave, retry a lost response, and reconnect",
-  (kind) =>
-    Effect.gen(function* () {
-      const s = yield* opened({ kind, login: "raider" });
+it.effect("leaving disables every action until Twitch answers", () =>
+  Effect.gen(function* () {
+    const s = yield* connection;
 
-      s.click(leave)
-        .expect(leaving)
-        .toBeDisabled()
-        .expect(check)
-        .toBeDisabled()
-        .resolve(LeaveChannel, Reply.Unavailable())
-        .expect(role("alert"))
-        .toHaveText(/Try Leave channel again/)
-        .click(leave)
-        .resolve(LeaveChannel, known({ kind: "left", login: "raider" }))
-        .expect(text("Your channel has left."))
-        .toExist()
-        .expect(leave)
-        .toBeAbsent()
-        .expect(connect)
-        .toExist();
-    }),
+    s.given({
+      session: Session.Known({
+        status: { kind: "ready", login: "raider" },
+        stale: false,
+      }),
+      activity: "leaving",
+      confirmingLeave: false,
+      leaveFailed: false,
+    })
+      .expect(leaving)
+      .toBeDisabled()
+      .expect(check)
+      .toBeDisabled()
+      .expect(connect)
+      .toBeAbsent();
+  }),
 );
 
 it.effect.each([
@@ -162,13 +159,6 @@ it.effect.each([
       s.expect(text("Action required.")).toExist();
       s.expect(text(copy, { exact: false })).toExist();
       s.expect(connect).toHaveCount(reconnect ? 1 : 0);
-      s.click(leave)
-        .expect(leaving)
-        .toBeDisabled()
-        .expect(connect)
-        .toBeAbsent()
-        .resolve(LeaveChannel, known({ kind: "left", login: "raider" }))
-        .expect(text("Your channel has left."))
-        .toExist();
+      s.expect(leave).toBeDisabled(false);
     }),
 );

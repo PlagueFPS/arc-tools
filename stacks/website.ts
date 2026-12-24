@@ -35,6 +35,10 @@ export const Website = Effect.gen(function* () {
     dev: { port: 3000, strictPort: true },
     env: {
       BOT: bot,
+      CHAT_LIMIT: Cloudflare.RateLimit("CHAT_LIMIT", {
+        namespaceId: 1001,
+        simple: { limit: 60, period: 60 },
+      }),
       VITE_DISCORD_INSTALL_URL: discordInstallUrl,
       ARC_WEBSITE_URL: configuredWebsiteOrigin,
       ARC_WEBSITE_SELF: Cloudflare.Worker.URL,

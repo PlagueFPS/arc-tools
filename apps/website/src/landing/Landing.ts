@@ -1,148 +1,192 @@
-import { Array as Arr, Option, Stream, String as Str } from "effect";
-import { Command, Component, Subscription, UiStruct } from "effect/ui";
-import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
+import type { CommandName } from "@arctools/commands/catalog";
+import { Array as Arr, Option, String as Str } from "effect";
+import { Command, Component } from "effect/ui";
+import { Html } from "effect/ui/html";
 
 import {
-  ComposeReply,
+  type Exchange,
+  Reply,
+  commandIn,
+  demoText,
+  lookupIn,
+  noteFor,
+  questionIn,
+  rewritten,
+  shownExchanges,
+} from "./chat";
+import {
+  AskBot,
   CopyCommand,
-  FollowChat,
+  FindNames,
   HoldCopied,
   LandingCommands,
+  RestDial,
 } from "./commands";
-import { type ChatLine, chatLoop, replyFor } from "./domain";
-import {
-  LandingMessage,
-  LandingModel,
-  type LandingModel as Model,
-  initialModel,
-} from "./message";
-import { chatTicks } from "./rotation";
-import { categoryRefs, view } from "./view";
+import { stops } from "./domain";
+import { LandingMessage, LandingModel, initialModel } from "./message";
+import { view } from "./view";
 
-/** Bounds the feed, since the sample chat runs for as long as the page is open. */
-const maxLines = 32;
-
-const append = (model: Model, line: Omit<ChatLine, "id">): Model =>
-  UiStruct.evolve(model, {
-    lines: Arr.takeRight(
-      Arr.append(model.lines, { ...line, id: model.nextId }),
-      maxLines,
-    ),
-    nextId: model.nextId + 1,
-  });
-
-const answerTo = (text: string) =>
-  Option.match(replyFor(text), {
-    onSome: (sample) => sample.answer,
-    onNone: () =>
-      "Try !find sensors, !recycle sensors or !event harvester in this preview.",
-  });
-
-const composeReply = (text: string) =>
-  ComposeReply.make({ text: answerTo(text) }).pipe(
-    Command.map((reply) => LandingMessage.ReceivedReply({ text: reply })),
+/** Posts a message. It is `Asking` when the bot would answer it. */
+const post = (
+  model: LandingModel,
+  text: string,
+  from: Exchange["from"],
+): LandingModel => {
+  const kept = Arr.filter(
+    model.exchanges,
+    (exchange, index) =>
+      from === "visitor" ||
+      exchange.from === "visitor" ||
+      index < model.exchanges.length - 1,
   );
 
-/** The sample chat waits for the motion preference and while someone types. */
-const isRotating = (model: Model) =>
-  !model.typing && Option.contains(model.reducedMotion, false);
+  return {
+    ...model,
+    command: Option.getOrElse(commandIn(text), () => model.command),
+    exchanges: Arr.takeRight(
+      Arr.append(kept, {
+        id: model.nextId,
+        text,
+        from,
+        reply: Option.match(questionIn(text), {
+          onNone: () => Reply.Note({ text: noteFor(text, model.platform) }),
+          onSome: () => Reply.Asking(),
+        }),
+      }),
+      shownExchanges,
+    ),
+    nextId: model.nextId + 1,
+  };
+};
+
+const ask = (id: number, text: string) =>
+  Option.map(questionIn(text), (question) =>
+    AskBot.make(question).pipe(
+      Command.map((answer) => LandingMessage.GotAnswer({ id, text: answer })),
+    ),
+  );
+
+const turned = (model: LandingModel, command: CommandName) =>
+  post(model, demoText(command, model.platform), "dial");
+
+const rest = (id: number) =>
+  RestDial.make().pipe(Command.map(() => LandingMessage.RestedDial({ id })));
+
+const submitted = (model: LandingModel, text: string): LandingModel => ({
+  ...post(model, text, "visitor"),
+  draft: "",
+  completing: false,
+  names: [],
+});
 
 export const LandingNoDeps = Html.component({
   name: "Landing",
   model: LandingModel,
   message: LandingMessage,
 }).make({
-  init: () => initialModel(),
-  update: ($, message) => {
-    const send = (input: string) => {
-      const text = Str.trim(input);
+  init: ($) => {
+    const model = initialModel();
 
-      return Str.isNonEmpty(text)
-        ? $.set(
-            UiStruct.evolve(append($.model, { author: "You", text }), {
-              input: "",
-              quietTicks: 2,
-            }),
-          )
-            .run(FollowChat.make())
-            .run(composeReply(text))
-        : $.set($.model);
-    };
-
-    return LandingMessage.match(message, {
-      ClickedCategory: ({ category }) =>
-        $.evolve({ category, animateCategory: true }),
-      PressedCategoryKey: ({ category }) =>
-        $.evolve({ category, animateCategory: false }).run(
-          HtmlCommand.Focus.make({ ref: categoryRefs[category] }).pipe(
-            Command.asNoop,
-          ),
+    return $.set(turned(model, model.command)).run(rest(model.nextId));
+  },
+  update: {
+    SelectedCommand: ($, { command }) =>
+      $.set(turned($.model, command)).run(rest($.model.nextId)),
+    TurnedDial: ($, { index }) =>
+      Option.match(Arr.get(stops, index), {
+        onNone: () => $.model,
+        onSome: (command) =>
+          command === $.model.command
+            ? $.model
+            : $.set(turned($.model, command)).run(rest($.model.nextId)),
+      }),
+    // A dial that moved on has replaced the message, so nobody asks for it.
+    RestedDial: ($, { id }) =>
+      Option.match(
+        Option.flatMap(
+          Arr.findFirst($.model.exchanges, (exchange) => exchange.id === id),
+          ({ text }) => ask(id, text),
         ),
-      UpdatedChatInput: ({ value }) => $.evolve({ input: value }),
-      FocusedChatInput: () => $.evolve({ typing: true }),
-      BlurredChatInput: () => $.evolve({ typing: false }),
-      SubmittedChat: () => send($.model.input),
-      ClickedTryCommand: ({ text }) => send(text),
-      ChangedReducedMotion: ({ reduced }) =>
-        $.evolve({ reducedMotion: Option.some(reduced) }),
-      TickedChat: () => {
-        if (!isRotating($.model)) return $.set($.model);
-
-        if ($.model.quietTicks > 0)
-          return $.evolve({ quietTicks: (ticks) => ticks - 1 });
-
-        return Option.match(Arr.get(chatLoop, $.model.nextAmbient), {
-          onNone: () => $.set($.model),
-          onSome: (line) =>
-            $.set(
-              UiStruct.evolve(append($.model, line), {
-                nextAmbient: (index) => (index + 1) % chatLoop.length,
-              }),
-            ).run(FollowChat.make()),
-        });
-      },
-      ReceivedReply: ({ text }) =>
-        $.set(
-          UiStruct.evolve(
-            append($.model, { author: "ARCToolsBot", text: `@You ${text}` }),
-            { announcement: `ARCToolsBot: ${text}` },
-          ),
-        ).run(FollowChat.make()),
-      ClickedCopyCommand: ({ text }) =>
-        $.run(
-          CopyCommand.make({ text }).pipe(
-            Command.map((copied) =>
-              LandingMessage.CompletedCopy({ text, copied }),
+        { onNone: () => $.model, onSome: (command) => $.run(command) },
+      ),
+    TypedDraft: ($, { draft }) =>
+      Option.match(lookupIn(draft), {
+        onNone: () => $.evolve({ draft, names: [] }),
+        onSome: (lookup) =>
+          $.evolve({ draft }).run(
+            FindNames.make(lookup).pipe(
+              Command.map((names) => LandingMessage.FoundNames({ names })),
             ),
           ),
+      }),
+    PickedCompletion: ($, { text }) =>
+      Option.match(ask($.model.nextId, text), {
+        // A bare command still needs its item, so offer those next.
+        onNone: () => $.evolve({ draft: text, completing: true, names: [] }),
+        onSome: (command) => $.set(submitted($.model, text)).run(command),
+      }),
+    RequestedCompletions: ($, { open }) => $.evolve({ completing: open }),
+    SubmittedDraft: ($) => {
+      const text = Str.trim($.model.draft);
+
+      if (text === "") return $.model;
+      const next = $.set(submitted($.model, text));
+
+      return Option.match(ask($.model.nextId, text), {
+        onNone: () => next,
+        onSome: (command) => next.run(command),
+      });
+    },
+    FoundNames: ($, { names }) => $.evolve({ names }),
+    GotAnswer: ($, { id, text }) =>
+      $.evolve({
+        exchanges: Arr.map((exchange: Exchange) =>
+          exchange.id === id
+            ? {
+                ...exchange,
+                reply: Option.match(text, {
+                  onNone: () => Reply.Unavailable(),
+                  onSome: (text) => Reply.Answered({ text }),
+                }),
+              }
+            : exchange,
         ),
-      CompletedCopy: ({ text, copied }) =>
-        copied
-          ? $.evolve({
-              copied: Option.some(text),
-              announcement: "Command copied to clipboard.",
-            }).run(
-              HoldCopied.make().pipe(
-                Command.map(() => LandingMessage.ExpiredCopied()),
-              ),
-            )
-          : $.evolve({
-              announcement: "Couldn’t access the clipboard. Try copying again.",
-            }),
-      ExpiredCopied: () => $.evolve({ copied: Option.none() }),
-    });
-  },
-  subscriptions: ({ model }) => [
-    HtmlSubscription.onMediaQuery(
-      "(prefers-reduced-motion: reduce)",
-      (reduced) => LandingMessage.ChangedReducedMotion({ reduced }),
-    ),
-    isRotating(model) &&
-      Subscription.make(
-        "RotateChat",
-        chatTicks.pipe(Stream.map(() => LandingMessage.TickedChat())),
+      }),
+    SelectedPlatform: ($, { platform }) =>
+      $.evolve({
+        platform,
+        draft: "",
+        completing: false,
+        names: [],
+        exchanges: Arr.map($.model.exchanges, (exchange) => ({
+          ...exchange,
+          text: rewritten(exchange.text, platform),
+        })),
+      }),
+    ToggledQuestions: ($, { open }) => $.evolve({ openQuestions: open }),
+    ClickedCopyCommand: ($, { text }) =>
+      $.run(
+        CopyCommand.make({ text }).pipe(
+          Command.map((copied) =>
+            LandingMessage.CompletedCopy({ text, copied }),
+          ),
+        ),
       ),
-  ],
+    CompletedCopy: ($, { text, copied }) =>
+      copied
+        ? $.evolve({
+            copied: Option.some(text),
+            announcement: "Command copied to clipboard.",
+          }).run(
+            HoldCopied.make().pipe(
+              Command.map(() => LandingMessage.ExpiredCopied()),
+            ),
+          )
+        : $.evolve({
+            announcement: "Couldn’t access the clipboard. Try copying again.",
+          }),
+    ExpiredCopied: ($) => $.evolve({ copied: Option.none() }),
+  },
   view,
 });
 

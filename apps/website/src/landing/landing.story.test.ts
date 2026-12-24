@@ -1,120 +1,109 @@
 import { expect, it } from "@effect/vitest";
-import { Array as Arr, Effect, HashSet, Option } from "effect";
-import { Component } from "effect/ui";
-import { HtmlCommand } from "effect/ui/html";
+import { Array as Arr, Effect, Option } from "effect";
 import { Story } from "effect/ui/testing";
 
-import { ComposeReply, CopyCommand, FollowChat, HoldCopied } from "./commands";
+import { Reply } from "./chat";
+import {
+  AskBot,
+  CopyCommand,
+  FindNames,
+  HoldCopied,
+  RestDial,
+} from "./commands";
 import { LandingNoDeps } from "./Landing";
-import { LandingMessage, initialModel } from "./message";
+import { LandingMessage, type LandingModel } from "./message";
+import { followed, restingStop } from "./turnDial";
 
 const landing = Story.make(LandingNoDeps, {});
 
-const moving = { ...initialModel(), reducedMotion: Option.some(false) };
+const texts = (model: LandingModel) =>
+  Arr.map(model.exchanges, ({ text }) => text);
 
-it.effect("trying a command keeps history and answers You", () =>
+it.effect("the dial asks only for the stop it rests on", () =>
   Effect.gen(function* () {
     const s = yield* landing;
-    const initial = s.model;
 
-    s.send(LandingMessage.ClickedTryCommand({ text: "!find sensors" }));
-    expect(s.model.lines.slice(0, 6)).toEqual(initial.lines);
-    expect(Option.getOrThrow(Arr.last(s.model.lines))).toMatchObject({
-      author: "You",
-      text: "!find sensors",
-    });
+    s.keepPending(RestDial).send(LandingMessage.TurnedDial({ index: 2 }));
+    s.keepPending(RestDial).send(LandingMessage.TurnedDial({ index: 3 }));
+    expect(texts(s.model)).toEqual(["!buy sensors"]);
 
-    const answer =
-      "Sensors can be found in Security, Technological areas and can be dropped by Snitch, ARC Surveyor.";
+    s.resolve(RestDial, undefined).resolve(RestDial, undefined);
+    s.resolve(RestDial, undefined).expectExact(AskBot);
+    s.resolve(AskBot, Option.some("Celeste, 10 seeds")).expectNone();
+    expect(s.model.exchanges[0]?.reply).toEqual(
+      Reply.Answered({ text: "Celeste, 10 seeds" }),
+    );
 
-    s.expectExact(FollowChat, ComposeReply.make({ text: answer }))
-      .resolve(FollowChat, Component.noop)
-      .resolve(ComposeReply, answer)
-      .resolve(FollowChat, Component.noop);
-    expect(Option.getOrThrow(Arr.last(s.model.lines))).toMatchObject({
-      author: "ARCToolsBot",
-      text: `@You ${answer}`,
-    });
+    s.send(LandingMessage.TurnedDial({ index: 99 }));
+    expect(s.model.command).toBe("buy");
   }),
 );
 
-it.effect("blank messages are not sent", () =>
+it.effect("what a visitor sends stays, and turns the dial", () =>
   Effect.gen(function* () {
     const s = yield* landing;
 
-    s.send(LandingMessage.UpdatedChatInput({ value: "   " }))
-      .send(LandingMessage.SubmittedChat())
+    s.resolve(RestDial, undefined).resolve(AskBot, Option.some("Security"));
+    s.send(LandingMessage.TypedDraft({ draft: "!sell battery" }));
+    s.resolve(FindNames, ["Battery"]).send(
+      LandingMessage.RequestedCompletions({ open: true }),
+    );
+    s.send(LandingMessage.SubmittedDraft());
+    expect(s.model).toMatchObject({
+      command: "sell",
+      draft: "",
+      completing: false,
+    });
+
+    s.resolve(AskBot, Option.some("640 coins"));
+    s.send(LandingMessage.SelectedCommand({ command: "active" }));
+    s.keepPending(RestDial).send(
+      LandingMessage.SelectedCommand({ command: "upcoming" }),
+    );
+    expect(texts(s.model)).toEqual([
+      "!find sensors",
+      "!sell battery",
+      "!upcoming",
+    ]);
+    s.resolve(RestDial, undefined).resolve(RestDial, undefined);
+    s.resolve(AskBot, Option.none());
+  }),
+);
+
+it.effect("a message the bot would ignore gets a note", () =>
+  Effect.gen(function* () {
+    const s = yield* landing;
+
+    s.resolve(RestDial, undefined).resolve(AskBot, Option.none());
+    expect(s.model.exchanges[0]?.reply).toEqual(Reply.Unavailable());
+
+    s.send(LandingMessage.TypedDraft({ draft: "hello" }))
+      .send(LandingMessage.SubmittedDraft())
       .expectNone();
-    expect(s.model.lines).toEqual(initialModel().lines);
+    expect(s.model.exchanges[1]?.reply._tag).toBe("Note");
   }),
 );
 
-it.effect("rotation is bounded and keeps line keys unique", () =>
-  Effect.gen(function* () {
-    const s = yield* landing;
-    s.given(moving);
-
-    for (let tick = 0; tick < 100; tick++)
-      s.send(LandingMessage.TickedChat()).resolve(FollowChat, Component.noop);
-
-    expect(s.model.lines).toHaveLength(32);
-    expect(
-      HashSet.size(
-        HashSet.fromIterable(Arr.map(s.model.lines, (line) => line.id)),
-      ),
-    ).toBe(32);
-    expect(
-      Arr.some(s.model.lines, (line) => line.author === "ARCToolsBot"),
-    ).toBe(true);
-  }),
-);
-
-it.effect("rotation waits for the motion preference", () =>
+it.effect("picking a command asks for its item before sending", () =>
   Effect.gen(function* () {
     const s = yield* landing;
 
-    expect(s.subscriptions).not.toContain("RotateChat");
-    s.send(LandingMessage.ChangedReducedMotion({ reduced: true }));
-    expect(s.subscriptions).not.toContain("RotateChat");
-    s.send(LandingMessage.ChangedReducedMotion({ reduced: false }));
-    expect(s.subscriptions).toContain("RotateChat");
-  }),
-);
+    s.resolve(RestDial, undefined).resolve(AskBot, Option.none());
+    s.send(LandingMessage.PickedCompletion({ text: "!craft " })).expectNone();
+    expect(s.model).toMatchObject({ draft: "!craft ", completing: true });
 
-it.effect("typing holds the chat still, even for a tick in flight", () =>
-  Effect.gen(function* () {
-    const s = yield* landing;
-    s.given(moving);
-
-    s.send(LandingMessage.FocusedChatInput());
-    expect(s.subscriptions).not.toContain("RotateChat");
-    s.send(LandingMessage.TickedChat()).expectNone();
-    expect(s.model.lines).toEqual(moving.lines);
-    s.send(LandingMessage.BlurredChatInput());
-    expect(s.subscriptions).toContain("RotateChat");
-  }),
-);
-
-it.effect("sending a message pauses rotation for two ticks", () =>
-  Effect.gen(function* () {
-    const s = yield* landing;
-    s.given(moving)
-      .send(LandingMessage.ClickedTryCommand({ text: "hello" }))
-      .resolve(FollowChat, Component.noop);
-    s.resolve(ComposeReply, "answer").resolve(FollowChat, Component.noop);
-    const { length } = s.model.lines;
-
-    s.send(LandingMessage.TickedChat()).send(LandingMessage.TickedChat());
-    s.expectNone();
-    expect(s.model.lines).toHaveLength(length);
-    s.send(LandingMessage.TickedChat()).resolve(FollowChat, Component.noop);
-    expect(s.model.lines).toHaveLength(length + 1);
+    s.send(
+      LandingMessage.PickedCompletion({ text: "!craft bandage" }),
+    ).expectExact(AskBot);
+    expect(s.model).toMatchObject({ draft: "", completing: false });
+    s.resolve(AskBot, Option.some("1 fabric"));
   }),
 );
 
 it.effect("each copy restarts the timer of the Copied label", () =>
   Effect.gen(function* () {
     const s = yield* landing;
+    s.resolve(RestDial, undefined).resolve(AskBot, Option.none());
 
     const copy = (text: string) =>
       s
@@ -133,6 +122,7 @@ it.effect("each copy restarts the timer of the Copied label", () =>
 it.effect("a failed copy says so", () =>
   Effect.gen(function* () {
     const s = yield* landing;
+    s.resolve(RestDial, undefined).resolve(AskBot, Option.none());
 
     s.send(LandingMessage.ClickedCopyCommand({ text: "!active" }))
       .resolve(CopyCommand, false)
@@ -142,18 +132,19 @@ it.effect("a failed copy says so", () =>
   }),
 );
 
-it.effect("the keyboard moves focus with the category, without animation", () =>
-  Effect.gen(function* () {
-    const s = yield* landing;
+it.each([
+  { turned: 0, speed: 0, stop: 4 },
+  { turned: -14, speed: 0, stop: 5 },
+  { turned: 30, speed: 0, stop: 2 },
+  { turned: -5, speed: -0.1, stop: 5 },
+  { turned: 500, speed: 0, stop: 0 },
+  { turned: 0, speed: -9, stop: 9 },
+])("a dial let go at $turned° and $speed°/ms rests on $stop", (release) => {
+  expect(restingStop({ index: 4, count: 10, ...release })).toBe(release.stop);
+});
 
-    s.send(LandingMessage.PressedCategoryKey({ category: "Events" }))
-      .expectExact(HtmlCommand.Focus)
-      .resolve(HtmlCommand.Focus, { found: true });
-    expect(s.model).toMatchObject({
-      category: "Events",
-      animateCategory: false,
-    });
-    s.send(LandingMessage.ClickedCategory({ category: "All" })).expectNone();
-    expect(s.model).toMatchObject({ category: "All", animateCategory: true });
-  }),
-);
+it("the dial follows one to one, and resists past its ends", () => {
+  expect(followed({ index: 1, turned: 10, count: 10 })).toBe(10);
+  expect(followed({ index: 1, turned: 24, count: 10 })).toBeCloseTo(17);
+  expect(followed({ index: 9, turned: -10, count: 10 })).toBeCloseTo(-3);
+});

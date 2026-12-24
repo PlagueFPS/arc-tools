@@ -1,40 +1,19 @@
+import {
+  ChatAnswer,
+  ChatLookup,
+  ChatNames,
+  ChatQuestion,
+} from "@arctools/bot-contracts/chat";
 import { Effect, Layer, Schema } from "effect";
+import { HttpClient } from "effect/http";
 import { Command } from "effect/ui";
 
-import { afterPaint } from "../lib/paint";
+import { chatAnswerPath, chatNamesPath } from "../routes";
 
 class ClipboardUnavailable extends Schema.TaggedError<
   ClipboardUnavailable,
   { readonly brand: unique symbol }
 >()("ClipboardUnavailable", {}) {}
-
-/** Pauses before the bot answers, so the preview reads like a conversation. */
-export class ComposeReply extends Command.Service<ComposeReply>()(
-  "landing/ComposeReply",
-  { args: { text: Schema.String }, success: Schema.String },
-) {
-  static readonly layer = this.toLayer(({ text }) =>
-    Effect.succeed(text).pipe(Effect.delay("650 millis")),
-  );
-}
-
-/** Scrolls the chat feed to the line that was just added. */
-export class FollowChat extends Command.Service<FollowChat>()(
-  "landing/FollowChat",
-  { mode: "switch" },
-) {
-  static readonly layer = this.toLayer(() =>
-    afterPaint.pipe(
-      Effect.andThen(
-        Effect.sync(() => {
-          const feed = document.getElementById("chat-feed");
-
-          if (feed) feed.scrollTop = feed.scrollHeight;
-        }),
-      ),
-    ),
-  );
-}
 
 const writeClipboard = (text: string) =>
   Effect.tryPromise({
@@ -88,9 +67,63 @@ export class HoldCopied extends Command.Service<HoldCopied>()(
   static readonly layer = this.toLayer(() => Effect.sleep("2 seconds"));
 }
 
+/** Waits for the dial to settle, so spinning past a stop asks nothing. */
+export class RestDial extends Command.Service<RestDial>()("landing/RestDial", {
+  success: Schema.Void,
+}) {
+  static readonly layer = this.toLayer(() => Effect.sleep("350 millis"));
+}
+
+/** Runs a command on the real bot. None means it could not be reached. */
+export class AskBot extends Command.Service<AskBot>()("landing/AskBot", {
+  args: ChatQuestion.fields,
+  success: Schema.Option(Schema.String),
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = HttpClient.filterStatusOk(yield* HttpClient.HttpClient);
+
+      return (question) =>
+        client.get(chatAnswerPath, { urlParams: question }).pipe(
+          Effect.flatMap((response) => response.json),
+          Effect.flatMap(Schema.decodeUnknownEffect(ChatAnswer)),
+          Effect.timeout("8 seconds"),
+          Effect.map(({ text }) => text),
+          Effect.option,
+        );
+    }),
+  );
+}
+
+/** Finds names from the game once typing pauses. A newer draft replaces it. */
+export class FindNames extends Command.Service<FindNames>()(
+  "landing/FindNames",
+  {
+    args: ChatLookup.fields,
+    success: Schema.Array(Schema.String),
+    mode: "switch",
+  },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = HttpClient.filterStatusOk(yield* HttpClient.HttpClient);
+
+      return (lookup) =>
+        Effect.sleep("150 millis").pipe(
+          Effect.andThen(client.get(chatNamesPath, { urlParams: lookup })),
+          Effect.flatMap((response) => response.json),
+          Effect.flatMap(Schema.decodeUnknownEffect(ChatNames)),
+          Effect.timeout("4 seconds"),
+          Effect.orElseSucceed((): ReadonlyArray<string> => []),
+        );
+    }),
+  );
+}
+
 export const LandingCommands = Layer.mergeAll(
-  ComposeReply.layer,
-  FollowChat.layer,
   CopyCommand.layer,
   HoldCopied.layer,
+  RestDial.layer,
+  AskBot.layer,
+  FindNames.layer,
 );

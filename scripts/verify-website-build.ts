@@ -13,7 +13,7 @@ const position = (text: string, html: string) =>
 for (const { path, copy } of [
   {
     path: "index.html",
-    copy: "Give your Twitch chat and Discord server instant answers",
+    copy: "ARCToolsBot answers ARC Raiders questions in your Twitch chat",
   },
   {
     path: "connect.html",
@@ -89,8 +89,8 @@ const scripts = await Promise.all(
 );
 
 assert.ok(
-  Arr.some(styles, (style) => !!Str.includes("Barlow")(style)),
-  "compiled CSS includes Barlow",
+  Arr.some(styles, (style) => !!Str.includes("Archivo")(style)),
+  "compiled CSS includes Archivo",
 );
 
 assert.ok(
@@ -100,7 +100,7 @@ assert.ok(
 
 assert.ok(
   Arr.some(files, (file) => !!Str.endsWith(".woff2")(file)),
-  "Barlow fonts are local assets",
+  "Archivo fonts are local assets",
 );
 
 assert.ok(scripts.length > 0, "a browser entry was emitted");

@@ -1,10 +1,10 @@
 import { Match } from "effect";
 import type { Html } from "effect/ui/html";
+import { AlertDialog } from "effect/ui/kit";
 
 import { Button } from "../components/ui/button";
-import { Card } from "../components/ui/card";
-import { AppRoute } from "../routes";
-import { ConnectLink, Eyebrow, contentPage, pageTitle } from "../view/shared";
+import { Horizon, HorizonBands, type Signal } from "../view/horizon";
+import { SkyHeading, TwitchLink, wrap } from "../view/shared";
 import {
   type EnrollmentStatus,
   Session,
@@ -20,18 +20,16 @@ type Builder = Html.H<ConnectionMessage>;
 const Heading = (
   h: Builder,
   options: {
-    readonly label: string;
     readonly title: string;
     readonly copy: string;
   },
 ) =>
   h.div(
-    Eyebrow(h).children(options.label),
-    h.h2
-      .class("my-[14px] font-heading text-[28px] tracking-[-1px]")
-      .children(options.title),
+    h.h2.class("sign-sm text-[clamp(26px,3vw,40px)]").children(options.title),
     h.p
-      .class("max-w-[550px] text-sm leading-[1.9] text-muted-foreground")
+      .class(
+        "mx-auto mt-4 max-w-[56ch] text-[17px] leading-[1.6] text-pretty text-ground-muted tablet:text-lg",
+      )
       .children(options.copy),
   );
 
@@ -40,50 +38,42 @@ const ChannelStatus = (h: Builder, status: EnrollmentStatus) =>
     Match.discriminatorsExhaustive("kind")({
       pending: () =>
         Heading(h, {
-          label: "CONNECTION IN PROGRESS",
           title: "Almost ready.",
           copy: "Your connection is still being verified. If Twitch authorization is open in another tab, finish there first. Then check your status again.",
         }),
       failed: ({ reason }) =>
         Heading(h, {
-          label: "CONNECTION NEEDS ATTENTION",
           title: "Let's get you connected.",
           copy: guidance(reason),
         }),
       left: ({ login }) =>
         Heading(h, {
-          label: "CHANNEL LEFT",
           title: "Your channel has left.",
           copy: `ARCToolsBot has left ${login}'s Twitch chat. Connect again whenever you are ready.`,
         }),
       recovering: ({ login }) =>
         Heading(h, {
-          label: "CHAT UNAVAILABLE",
           title: "Reconnecting automatically.",
           copy: `ARCToolsBot is reconnecting to ${login}'s Twitch chat. New commands will resume when Twitch confirms access.`,
         }),
       "attention-required": ({ reason }) =>
         Heading(h, {
-          label: "CONNECTION NEEDS ATTENTION",
           title: "Action required.",
           copy: attentionMessage(reason),
         }),
       ready: ({ login }) =>
         h.div(
           Heading(h, {
-            label: "CHANNEL CONNECTED",
             title: "You're raid ready.",
             copy: `ARCToolsBot is ready in ${login}'s Twitch chat.`,
           }),
-          h.div
-            .class(
-              "mt-[25px] flex flex-wrap gap-[15px] rounded border border-border bg-muted p-[18px]",
-            )
+          h.p
+            .class("mt-5 text-[17px] text-ground-muted")
             .children(
-              h.span
-                .class("self-center text-[9px] tracking-[1.2px]")
-                .children("TRY IT IN YOUR CHAT"),
-              h.code.class("text-sm text-foreground").children("!find sensors"),
+              "Try it in your chat: ",
+              h.code
+                .class("font-sans font-semibold text-ground-foreground")
+                .children("!find sensors"),
             ),
         ),
     }),
@@ -93,19 +83,16 @@ const SessionStatus = (h: Builder, session: Session) =>
   Session.match(session, {
     Checking: () =>
       Heading(h, {
-        label: "CHECKING CONNECTION",
         title: "Getting your status…",
         copy: "Checking the connection session in this browser.",
       }),
     Absent: () =>
       Heading(h, {
-        label: "NO CONNECTION SESSION",
         title: "Start with Twitch.",
         copy: "There is no connection session in this browser. Connect your channel, or return using the browser where you started.",
       }),
     Unavailable: () =>
       Heading(h, {
-        label: "STATUS UNAVAILABLE",
         title: "We couldn't check just now.",
         copy: "Your connection status could not be loaded. Check again in a moment. This does not mean your channel has disconnected.",
       }),
@@ -114,7 +101,7 @@ const SessionStatus = (h: Builder, session: Session) =>
         ChannelStatus(h, status),
         stale &&
           h.p
-            .class("mt-5 text-[13px] leading-[1.8] text-foreground")
+            .class("mx-auto mt-5 max-w-[56ch] leading-[1.6]")
             .children(
               "Status could not be refreshed. The last known status is shown. Check again in a moment.",
             ),
@@ -142,57 +129,129 @@ const actionsFor = Session.match({
   }),
 });
 
-export const view = (h: Builder, model: ConnectionModel) => {
-  const { canConnect, canLeave } = actionsFor(model.session);
+/** The light tells at a glance whether commands are getting through. */
+const signalFor = (model: ConnectionModel): Signal =>
+  model.activity === "idle"
+    ? Session.guards.Known(model.session) &&
+      model.session.status.kind === "ready"
+      ? "on"
+      : "off"
+    : "checking";
+
+const LeaveDialog = (h: Builder, model: ConnectionModel) => {
   const isLeaving = model.activity === "leaving";
 
-  return h.section.class(contentPage).children(
-    h.a
-      .attr("href", AppRoute.Home.href())
-      .class("text-xs text-muted-foreground hover:text-foreground")
-      .children("← Back to ARCToolsBot"),
-    h.h1.class(pageTitle).children("Your channel connection."),
-    h.p
-      .class("text-sm leading-[1.8] text-muted-foreground")
-      .children("One place to see if your chat is ready for the next raid."),
-    Card(h, {
-      className:
-        "mt-[35px] gap-0 overflow-visible border border-border p-[25px] ring-0 tablet:p-[34px]",
-    }).children(
-      h.div
-        .attrs({
-          role: "status",
-          "aria-live": "polite",
-          "aria-atomic": "true",
-        })
-        .children(SessionStatus(h, model.session)),
-      h.div.class("mt-[26px] flex flex-wrap gap-[14px]").children(
-        canConnect && model.activity === "idle" && ConnectLink(h),
-        canLeave &&
-          Button(h, { variant: "secondary", size: "lg" })
-            .disabled(isLeaving)
-            .on("click", ConnectionMessage.ClickedLeaveChannel())
-            .children(isLeaving ? "Leaving…" : "Leave channel"),
-        Button(h, { variant: "secondary", size: "lg" })
-          .disabled(model.activity !== "idle")
-          .on("click", ConnectionMessage.ClickedCheckStatus())
+  return AlertDialog(h, {
+    key: "leave",
+    props: { open: model.confirmingLeave },
+    onEmit: {
+      RequestedOpen: () =>
+        ConnectionMessage.RequestedLeaveDialog({ open: true }),
+      RequestedClose: () =>
+        ConnectionMessage.RequestedLeaveDialog({ open: false }),
+      Settled: () => undefined,
+    },
+    view: (dialog) =>
+      h.div(
+        Button(h, {
+          element: dialog.trigger(h.button),
+          variant: "groundSecondary",
+          props: { disabled: isLeaving },
+        }).children(isLeaving ? "Leaving…" : "Leave channel"),
+        dialog.portal(h.div)?.children(
+          dialog
+            .backdrop(h.div)
+            ?.class(
+              "fixed inset-0 bg-[#0a0610]/70 transition-opacity duration-200 ease-out data-ending-style:opacity-0 data-ending-style:duration-150 data-starting-style:opacity-0",
+            ),
+          dialog
+            .viewport(h.div)
+            .class("fixed inset-0 grid place-items-center p-5")
+            .children(
+              dialog
+                .popup(h.div)
+                .class(
+                  "w-full max-w-[440px] rounded-[28px] bg-background p-7 text-left text-foreground [--ring:var(--foreground)] transition-[opacity,scale] duration-200 ease-out data-ending-style:scale-[.98] data-ending-style:opacity-0 data-ending-style:duration-150 data-starting-style:scale-[.96] data-starting-style:opacity-0 tablet:p-8",
+                )
+                .children(
+                  dialog
+                    .title(h.h2)
+                    .class("sign-sm text-[26px]")
+                    .children("Leave your channel?"),
+                  dialog
+                    .description(h.p)
+                    .class("mt-3 leading-[1.6] text-muted-foreground")
+                    .children(
+                      "ARCToolsBot stops answering in your Twitch chat. You can connect again at any time.",
+                    ),
+                  h.div.class("mt-7 flex flex-wrap gap-3").children(
+                    Button(h, {
+                      variant: "danger",
+                      onPress: ConnectionMessage.ClickedLeaveChannel(),
+                    }).children("Leave channel"),
+                    Button(h, {
+                      element: dialog.initialFocus(dialog.close(h.button)),
+                      variant: "secondary",
+                    }).children("Stay connected"),
+                  ),
+                ),
+            ),
+        ),
+      ),
+  });
+};
+
+export const view = (h: Builder, model: ConnectionModel) => {
+  const { canConnect, canLeave } = actionsFor(model.session);
+  const signal = signalFor(model);
+
+  return h.div.class("flex grow flex-col").children(
+    h.div
+      .class(wrap, "pt-10 pb-12 text-center tablet:pt-16")
+      .children(SkyHeading(h).children("Your channel connection")),
+    Horizon(h, { signal })
+      .class("grow")
+      .children(
+        HorizonBands(h),
+        h.div
+          .class(
+            "horizon-face mx-auto w-[min(760px,calc(100%-40px))] pb-20 text-center",
+          )
           .children(
-            model.activity === "checking" ? "Checking…" : "Check status",
+            h.div
+              .attrs({
+                role: "status",
+                "aria-live": "polite",
+                "aria-atomic": "true",
+              })
+              .children(SessionStatus(h, model.session)),
+            h.div.class("mt-9 flex flex-wrap justify-center gap-3").children(
+              canConnect &&
+                model.activity === "idle" &&
+                TwitchLink(h, "groundPrimary").children("Connect Twitch"),
+              canLeave && LeaveDialog(h, model),
+              Button(h, {
+                variant: "groundSecondary",
+                props: { disabled: model.activity !== "idle" },
+                onPress: ConnectionMessage.ClickedCheckStatus(),
+              }).children(
+                model.activity === "checking" ? "Checking…" : "Check status",
+              ),
+            ),
+            model.leaveFailed &&
+              canLeave &&
+              h.p
+                .attr("role", "alert")
+                .class("mt-6")
+                .children(
+                  "We could not confirm Leave. Try Leave channel again or check your status.",
+                ),
+            h.p
+              .class("mx-auto mt-9 max-w-[56ch] text-[15px] text-ground-muted")
+              .children(
+                "This page only knows about channels connected from this browser.",
+              ),
           ),
       ),
-      model.leaveFailed &&
-        canLeave &&
-        h.p
-          .attr("role", "alert")
-          .class("mt-4 text-sm")
-          .children(
-            "We could not confirm Leave. Try Leave channel again or check your status.",
-          ),
-      h.p
-        .class("mt-[18px] text-[11px] leading-[1.7] text-muted-foreground")
-        .children(
-          "Status belongs to this browser session. Check again after completing Twitch authorization.",
-        ),
-    ),
   );
 };

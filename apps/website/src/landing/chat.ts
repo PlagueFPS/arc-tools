@@ -1,142 +1,170 @@
-import { Array as Arr, type Record } from "effect";
-import type { Html } from "effect/ui/html";
+import type { SuggestionKind } from "@arctools/arc-data/autocomplete";
+import {
+  type CommandName,
+  type SlashOption,
+  commandCatalog,
+} from "@arctools/commands/catalog";
+import { Array as Arr, Option, Schema, String as Str } from "effect";
+import { UiSchema } from "effect/ui";
 
-import { type Author, type ChatLine, samples } from "./domain";
-import { LandingMessage, type LandingModel } from "./message";
+import { type Platform, catalogEntry, invocationStart } from "./domain";
 
-type Builder = Html.H<LandingMessage>;
+export const Reply = UiSchema.TaggedEnum({
+  Asking: {},
+  Answered: { text: Schema.String },
+  /** Said by the page, because the bot would not answer this. */
+  Note: { text: Schema.String },
+  Unavailable: {},
+});
 
-const authorColor = {
-  scrappy: "text-[#74dfbb]",
-  luna_loots: "text-[#65b9ff]",
-  moss: "text-[#c49bff]",
-  raider_elle: "text-[#ffb17e]",
-  You: "text-[#ffb17e]",
-  ARCToolsBot: "text-[#f1c34b]",
-} satisfies Record.ReadonlyRecord<typeof Author.Type, string>;
+export type Reply = typeof Reply.Type;
 
-const Line = (h: Builder, line: ChatLine) =>
-  h.p
-    .key(`${line.id}`)
-    .class("mb-2.5 text-sm leading-[1.65] break-words last:mb-0")
-    .children(
-      (line.author === "moss" || line.author === "ARCToolsBot") &&
-        h.span
-          .attr("aria-label", "Moderator")
-          .class(
-            "mr-1 inline-grid size-3.5 place-items-center rounded-[2px] bg-[#00875a] align-[1px] text-[11px] text-white",
-          )
-          .children("◆"),
-      h.strong.class(authorColor[line.author]).children(line.author),
-      h.span(`: ${line.text}`),
+/** One message in the chat and what came of it. */
+export const Exchange = Schema.Struct({
+  id: Schema.Int,
+  text: Schema.String,
+  /** The dial replaces its own last message instead of filling the chat. */
+  from: Schema.Literals(["dial", "visitor"]),
+  reply: Reply,
+});
+
+export type Exchange = typeof Exchange.Type;
+
+/** Older messages scroll away for good. */
+export const shownExchanges = 20;
+
+/** What the dial and the reference ask, chosen to have something to show. */
+const demoSubjects = {
+  find: "sensors",
+  loot: "bastion",
+  sell: "sensors",
+  buy: "sensors",
+  craft: "bandage",
+  recycle: "sensors",
+  recycleto: "battery",
+  event: "harvester",
+  active: "",
+  upcoming: "",
+} satisfies Record<CommandName, string>;
+
+export const commandText = (
+  name: CommandName,
+  subject: string,
+  platform: Platform,
+) => `${invocationStart(name, platform)}${subject}`;
+
+export const demoText = (name: CommandName, platform: Platform) =>
+  commandText(name, demoSubjects[name], platform);
+
+const takesSubject = (name: CommandName) =>
+  catalogEntry(name).slashOptions.length > 0;
+
+/** Reads `!find sensors` and `/find item:sensors` alike. */
+const parse = (text: string) =>
+  Option.map(
+    Option.fromNullishOr(
+      /^[!/](\w+)(?:\s+(?:[a-z_]+:)?(.*))?$/i.exec(Str.trim(text)),
+    ),
+    ([, name = "", subject = ""]) => ({
+      name: Str.toLowerCase(name),
+      subject: Str.trim(subject),
+    }),
+  );
+
+const commandNamed = (typed: string) =>
+  Option.map(
+    Arr.findFirst(commandCatalog, ({ name }) => name === typed),
+    ({ name }): CommandName => name,
+  );
+
+export interface Question {
+  readonly command: CommandName;
+  readonly input: string;
+}
+
+export const commandIn = (text: string) =>
+  Option.flatMap(parse(text), ({ name }) => commandNamed(name));
+
+/** What to ask the bot, or none when it would stay quiet or need more. */
+export const questionIn = (text: string): Option.Option<Question> =>
+  Option.flatMap(parse(text), ({ name, subject }) =>
+    Option.filter(
+      Option.map(commandNamed(name), (command) => ({
+        command,
+        input: takesSubject(command) ? subject : "",
+      })),
+      ({ command, input }) => !takesSubject(command) || input !== "",
+    ),
+  );
+
+/** Why the bot was not asked. */
+export const noteFor = (text: string, platform: Platform) =>
+  Option.match(commandIn(text), {
+    onNone: () =>
+      `The bot only answers commands. Try ${demoText("find", platform)}.`,
+    onSome: (name) =>
+      `Say what to look up: ${catalogEntry(name).usage[platform]}`,
+  });
+
+/** The same command as the other platform types it. Other text stays. */
+export const rewritten = (text: string, platform: Platform) =>
+  Option.match(questionIn(text), {
+    onNone: () => text,
+    onSome: ({ command, input }) => commandText(command, input, platform),
+  });
+
+export interface Lookup {
+  readonly kind: SuggestionKind;
+  readonly query: string;
+}
+
+/** The name a half-typed command still needs, if someone started one. */
+export const lookupIn = (draft: string): Option.Option<Lookup> =>
+  Option.flatMap(questionIn(draft), ({ command, input }) =>
+    Option.map(
+      Option.flatMapNullishOr(
+        Arr.head<SlashOption>(catalogEntry(command).slashOptions),
+        ({ autocomplete }) => autocomplete,
+      ),
+      (kind) => ({ kind, query: input }),
+    ),
+  );
+
+/**
+ * Ways to finish the draft: a command while its name is typed, then names from
+ * the game. `names` may answer an older draft, so it is filtered again.
+ */
+export const completions = (options: {
+  readonly draft: string;
+  readonly names: ReadonlyArray<string>;
+  readonly platform: Platform;
+}): ReadonlyArray<string> => {
+  const { draft, names, platform } = options;
+  const typed = Option.fromNullishOr(/^(?:[!/](\w*))?$/.exec(draft));
+
+  if (Option.isSome(typed)) {
+    const start = Str.toLowerCase(typed.value[1] ?? "");
+
+    return Arr.map(
+      Arr.filter(commandCatalog, ({ name }) => Str.startsWith(start)(name)),
+      ({ name }) => invocationStart(name, platform),
     );
+  }
 
-const ChatHeader = (h: Builder) =>
-  h.div
-    .class(
-      "flex items-center justify-between border-b border-[#35353a] px-[18px] py-[17px] text-sm",
-    )
-    .children(
-      h.span.attr("aria-hidden", "true").children("←"),
-      h.strong.class("font-semibold").children("Stream chat"),
-      h.svg
-        .attr("viewBox", "0 0 20 20")
-        .attr("aria-hidden", "true")
-        .class("size-[18px] fill-none stroke-[#d4d4d8] stroke-[1.5]")
-        .children(
-          h.circle.attrs({ cx: "8", cy: "6", r: "3" }),
-          h.path.attr(
-            "d",
-            "M2 17v-2a6 6 0 0 1 12 0v2M14 4a3 3 0 0 1 0 6m2 7v-2",
-          ),
-        ),
-    );
-
-const Composer = (h: Builder, input: string) =>
-  h.form
-    .on("submit", LandingMessage.SubmittedChat())
-    .class("px-3 pb-3")
-    .children(
-      h.div
-        .class(
-          "flex items-center gap-2.5 rounded-[5px] border border-[#6a6a73] bg-[#252529] px-3 focus-within:outline-2 focus-within:-outline-offset-1 focus-within:outline-[#bf94ff]",
-        )
-        .children(
-          h.input
-            .id("chat-message")
-            .value(input)
-            .on("input", ({ value }) =>
-              LandingMessage.UpdatedChatInput({ value }),
-            )
-            .on("focus", LandingMessage.FocusedChatInput())
-            .on("blur", LandingMessage.BlurredChatInput())
-            .attrs({
-              name: "message",
-              placeholder: "Send a message",
-              "aria-label": "Try a chat command",
-              autocomplete: "off",
-              maxlength: "160",
-            })
-            .class(
-              "min-w-0 flex-1 border-0 bg-transparent py-[13px] text-[13px] text-[#efeff1] outline-none placeholder:text-[#adadb8]",
-            ),
-          h.span
-            .attr("aria-hidden", "true")
-            .class("text-[22px] text-[#adadb8]")
-            .children("☺"),
-        ),
-      h.div
-        .class("flex items-center justify-between gap-3 pt-2.5")
-        .children(
-          h.span.class("text-xs text-[#adadb8]").children("Sample chat"),
-          h.button
-            .attr("type", "submit")
-            .class(
-              "rounded bg-twitch px-[13px] py-2 text-[13px] font-semibold text-white hover:bg-twitch-hover",
-            )
-            .children("Chat"),
-        ),
-    );
-
-export const Chat = (h: Builder, model: LandingModel) =>
-  h.section
-    .id("chat-preview")
-    .attr("aria-label", "Interactive Twitch chat preview")
-    .class(
-      "overflow-hidden rounded-lg border border-[#39393e] bg-[#18181b] font-[Arial,sans-serif] text-[#efeff1] shadow-[10px_12px_0_var(--plate)] max-[620px]:shadow-[6px_8px_0_var(--plate)]",
-    )
-    .children(
-      ChatHeader(h),
-      h.div
-        .id("chat-feed")
-        .attrs({
-          role: "log",
-          "aria-live": "off",
-          "aria-label": "Sample stream conversation",
-          tabindex: "0",
-        })
-        .class(
-          "h-[280px] overflow-y-auto overscroll-contain px-4 pt-7 pb-6 [scrollbar-color:#55555f_#18181b] [scrollbar-width:thin] focus-visible:outline-2 focus-visible:-outline-offset-3 focus-visible:outline-[#bf94ff]",
-        )
-        .children(Arr.map(model.lines, (line) => Line(h, line))),
-      Composer(h, model.input),
-      h.div
-        .class(
-          "flex flex-wrap items-baseline gap-x-3 gap-y-1 border-t border-[#35353a] px-3.5 py-2 text-[13px] text-[#adadb8]",
-        )
-        .children(
-          h.span("Try"),
-          Arr.map(samples, (sample) =>
-            h.button
-              .attr("type", "button")
-              .on(
-                "click",
-                LandingMessage.ClickedTryCommand({ text: sample.command }),
-              )
-              .class(
-                "min-h-11 bg-transparent py-2 text-[13px] text-[#d2b4ff] underline underline-offset-3 hover:text-white active:bg-white/10",
-              )
-              .children(sample.command),
-          ),
-        ),
-    );
+  return Option.match(commandIn(draft), {
+    onNone: () => [],
+    onSome: (name) =>
+      !takesSubject(name)
+        ? []
+        : Option.match(questionIn(draft), {
+            onNone: () => [demoText(name, platform)],
+            onSome: ({ input }) =>
+              Arr.map(
+                Arr.filter(names, (found) =>
+                  Str.includes(Str.toLowerCase(input))(Str.toLowerCase(found)),
+                ),
+                (found) => commandText(name, found, platform),
+              ),
+          }),
+  });
+};

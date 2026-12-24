@@ -9,10 +9,10 @@ export const StoredTheme = Schema.fromJsonString(Theme);
 /** Stores the chosen theme. Absence means "follow the system". */
 export const themeStorageKey = "arctools-theme";
 
-/** Browser chrome colors, matching the `--arc-cream` and `--arc-ink` tokens. */
+/** Browser chrome colors, matching the `--background` tokens. */
 export const themeColor = {
-  light: "#ece2d0",
-  dark: "#130918",
+  light: "#e4dfe7",
+  dark: "#3a2a47",
 } as const satisfies Record<Theme, string>;
 
 /** `data-*` key for elements that keep their transitions while the page swaps instantly. */
@@ -26,7 +26,7 @@ const themeColorMeta = (theme: Theme) =>
 const bootstrap = `(function(){try{var t=JSON.parse(localStorage.getItem(${JSON.stringify(themeStorageKey)}));if(!${JSON.stringify(Theme.literals)}.includes(t))return;document.documentElement.classList.add(t);document.querySelectorAll('meta[name="theme-color"]').forEach(function(m){m.content=${JSON.stringify(themeColor)}[t]})}catch(e){}})()`;
 
 const firstPaintColors = (theme: Theme) =>
-  `color-scheme:${theme};background:${themeColor[theme]};color:${themeColor[theme === "dark" ? "light" : "dark"]}`;
+  `color-scheme:${theme};background:${themeColor[theme]};color:${theme === "dark" ? "#efe8f0" : "#1b1020"}`;
 
 const firstPaintStyle = `<style>:root{${firstPaintColors("light")}}:root.dark{${firstPaintColors("dark")}}@media(prefers-color-scheme:dark){:root:not(.light){${firstPaintColors("dark")}}}</style>`;
 

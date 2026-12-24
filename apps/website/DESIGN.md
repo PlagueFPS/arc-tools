@@ -1,18 +1,39 @@
-# ARC palette
+# Topside
 
-The palette comes from the official [Speranza Security recruitment article](https://arcraiders.com/news/speranza-security-recruitment), inspected on October 23, 2026.
+ARC Raiders is about leaving an underground city for the surface, so every page is a sky, a horizon and the ground below it. The horizon is the one bold element. Keep everything around it quiet.
 
-| Token                | Light           | Dark            |
-| -------------------- | --------------- | --------------- |
-| Background           | Cream `#ECE2D0` | Ink `#130918`   |
-| Foreground           | Ink `#130918`   | Cream `#ECE2D0` |
-| Primary              | Amber `#F1AA1C` | Amber `#F1AA1C` |
-| Primary foreground   | Ink `#130918`   | Ink `#130918`   |
-| Secondary            | Ink             | Cream           |
-| Secondary foreground | Cream           | Ink             |
+## Color
 
-The source page uses Barlow, cream backgrounds, ink text, amber primary actions, and 5px button corners. Keep Fontsource Barlow for all typography. The source site's cookie-consent widget has a separate palette; its blue defaults are not ARC brand colors.
+| Token                | Day                                     | Night     | Role                            |
+| -------------------- | --------------------------------------- | --------- | ------------------------------- |
+| `background`         | Haze `#E4DFE7`                          | `#3A2A47` | The sky. Follows the theme.     |
+| `foreground`         | Plum `#1B1020`                          | `#EFE8F0` | Text and primary actions on sky |
+| `ground`             | `#1B1020`                               | `#130A18` | Below the horizon. Always dark. |
+| `ground-foreground`  | light                                   | same      | Text and primary actions there  |
+| `signal`             | Amber `#F6B23C`                         | same      | The dial's pointer and its stop |
+| `danger`             | `#A32F3A`                               | lighter   | Leaving a channel, errors       |
+| `dusk-1` to `dusk-4` | `#F6B23C` `#DD7A34` `#97403F` `#512540` | same      | The light over the horizon      |
 
-Dark mode reverses the neutral foreground and background roles. It retains amber as a recognizable brand accent rather than applying an RGB color inversion. Card, muted, border, chart, and sidebar tokens derive from these roles with `color-mix()`, so both modes share one palette. Error colors are local functional extensions, not colors sampled from the source site.
+`src/styles.css` has the exact values. The dusk bands run from amber at the sky to plum at the ground. They are one light, not a legend: never give a command or group its own color or symbol. Its name says what it is.
 
-`src/styles.css` owns the tokens. Use semantic Tailwind classes in components, including `bg-card`, `text-muted-foreground`, and `border-border`. Avoid fixed purple backgrounds or foregrounds that bypass light mode. The existing dark default is preserved; removing `.dark` from the root selects the official light palette.
+Put `on-ground` on a dark section so its focus rings stay visible.
+
+## Type
+
+Archivo, one variable family. The `sign` and `sign-sm` utilities use its width axis for headings and dial labels. Everything read as a sentence stays at normal width.
+
+## The horizon
+
+`view/horizon.ts` draws it and `src/styles.css` places everything from its radius, `--r`. The bands always add up to `--rim` of that radius.
+
+- On the home page it is a dial. Its stops are a kit RadioGroup and `landing/turnDial.ts` adds dragging. The chat sits under it: a stop posts its command there, and the bot answers.
+- On the connection page the bands are the status: lit when chat is ready, faded when it is not, pulsing while a request runs.
+- On the 404 page they are faded.
+
+## The chat
+
+`landing/chatPanel.ts` shows the bot working before anyone adds it, so its answers are always the real ones. When the bot cannot be reached it says so. Turning the dial replaces the dial's last message; what a visitor sends stays. The panel keeps its height so an answer never moves the page.
+
+## Motion
+
+Motion answers an action or reports a state. The bands rising on load are the one exception. Interface transitions stay under 300ms, exits are faster than entrances, and `ease-out` and `ease-in-out` are the custom curves in `src/styles.css`. The dial takes 520ms because it travels far. Reduced motion turns all of it off.
