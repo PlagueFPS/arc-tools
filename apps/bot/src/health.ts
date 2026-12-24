@@ -13,14 +13,14 @@ const reuseMs = 10_000;
 const timeoutMs = 2_000;
 
 /**
- * Reduces the operator's Twitch status to one word that is safe to publish.
- * It names no channel. The app credential isn't checked while it waits for its
- * regular validation, because that happens whenever the account restarts.
+ * Whether the bot itself can use Twitch: its account is authorized and it has
+ * an app credential. Channels don't count, since one streamer's problem is not
+ * the bot's and each sees their own status on the website. A credential waiting
+ * for its regular validation is fine, because that happens whenever the account
+ * restarts.
  */
 export const summarizeTwitch = (status: AccountStatus): TwitchHealth =>
-  status.setup === "ready" &&
-  status.sender?.authorized === true &&
-  status.credential !== "absent"
+  status.sender?.authorized === true && status.credential !== "absent"
     ? "ready"
     : "needs-attention";
 

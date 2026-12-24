@@ -13,9 +13,9 @@ import { Console, Effect, Schedule, Schema } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
 /**
- * Reports whether Twitch works after a release. The deployment is already live
- * and a channel can lose Twitch for reasons a release did not cause, so a
- * problem is a GitHub warning and never fails the run.
+ * Reports whether the bot account can use Twitch after a release. The
+ * deployment is already live and the account can lose Twitch for reasons a
+ * release did not cause, so a problem is a GitHub warning and never fails the run.
  */
 const Health = Schema.Struct({
   revision: Schema.String,
@@ -24,7 +24,7 @@ const Health = Schema.Struct({
 
 const describe = {
   "needs-attention":
-    "The bot account or at least one channel is not ready to chat. Check the operator status.",
+    "The bot account cannot use Twitch. Check the operator status.",
   unavailable:
     "The Twitch account did not answer. Check the Worker logs in Cloudflare.",
 };
@@ -62,7 +62,7 @@ await Effect.runPromise(
       Effect.orElseSucceed(() => null),
     );
 
-    // Subscriptions can take a moment to settle after the account restarts.
+    // The new version can take a moment to reach every location.
     const twitch = yield* read.pipe(
       Effect.repeat({
         until: (value) => value === "ready",

@@ -144,9 +144,9 @@ export const AccountStatus = Schema.Struct({
 export type AccountStatus = typeof AccountStatus.Type;
 
 /**
- * Twitch health as published without authentication. `ready` means the bot
- * account and every channel can chat, and `unavailable` that the account did
- * not answer.
+ * The bot's own Twitch health, published without authentication. It says
+ * nothing about individual channels. `unavailable` means the account did not
+ * answer.
  */
 export const TwitchHealth = Schema.Literals([
   "ready",

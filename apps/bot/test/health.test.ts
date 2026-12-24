@@ -39,24 +39,25 @@ const makeHealth = TwitchHealthCheck.pipe(
 
 describe("Twitch health", () => {
   test(
-    "is ready only when the bot account and every channel can chat",
+    "covers the bot account and ignores the state of channels",
     Effect.sync(() => {
-      expect(summarizeTwitch(ready)).toBe("ready");
-      // Every restart waits for the credential's next validation.
-      expect(
-        summarizeTwitch({ ...ready, credential: "validation-required" }),
-      ).toBe("ready");
-
-      const sender = { login: "bot", id: "100", authorized: false };
-
-      const broken: Partial<AccountStatus>[] = [
+      const healthy: Partial<AccountStatus>[] = [
+        {},
+        // Every restart waits for the credential's next validation.
+        { credential: "validation-required" },
         { setup: "repair-required" },
         { setup: "authorization-required" },
         { setup: "pending" },
-        { credential: "absent" },
+        { channels: [] },
+      ];
+
+      for (const change of healthy)
+        expect(summarizeTwitch({ ...ready, ...change })).toBe("ready");
+
+      const broken: Partial<AccountStatus>[] = [
         { sender: null },
-        // With no channels, setup alone would still say ready.
-        { sender, channels: [] },
+        { sender: { login: "bot", id: "100", authorized: false } },
+        { credential: "absent" },
       ];
 
       for (const change of broken)
@@ -82,7 +83,7 @@ describe("Twitch health", () => {
       );
 
       expect(yield* read).toBe("ready");
-      status = { ...ready, setup: "repair-required" };
+      status = { ...ready, sender: null };
       yield* TestClock.adjust(9_999);
       expect(yield* read).toBe("ready");
       expect(calls).toBe(1);
@@ -191,7 +192,7 @@ describe("release check", () => {
 
       expect(broken).toMatchObject({ code: 0, calls: 1 });
       expect(broken.output).toStartWith("::warning ");
-      expect(broken.output).toContain("not ready to chat");
+      expect(broken.output).toContain("bot account");
       expect(unknown.code).toBe(0);
       expect(unknown.output).toContain("did not report Twitch health");
     }),
