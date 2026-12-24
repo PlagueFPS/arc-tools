@@ -16,7 +16,7 @@ import {
   cacheLayer,
 } from "../src/cache.js";
 import { ArcData } from "../src/data-service.js";
-import type { CachePolicy } from "../src/source.js";
+import { type CachePolicy, sourceLayer } from "../src/source.js";
 
 export class SourceFailure extends Schema.TaggedError<
   SourceFailure,
@@ -92,6 +92,7 @@ export const makeFixture = Effect.fnUntraced(function* (
     cache,
     storage,
     calls,
+    source: sourceLayer(options).pipe(Layer.provide(http)),
     reconstruct,
     data: dataFromReader(cache.read),
     layer: Layer.succeed(ArcData, dataFromReader(cache.read)),

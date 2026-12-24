@@ -4,9 +4,11 @@ import {
   Context,
   Clock,
   Effect,
+  Exit,
   Layer,
   Match,
   Option,
+  Order,
   Result,
   Predicate,
   Schema,
@@ -40,7 +42,10 @@ import {
 
 export interface CacheStorage {
   readonly get: (key: string) => Effect.Effect<unknown>;
-  readonly put: (key: string, value: CacheRow | number) => Effect.Effect<void>;
+  readonly put: (
+    key: string,
+    value: typeof CacheRow.Encoded | number,
+  ) => Effect.Effect<void>;
   readonly remove: (key: string) => Effect.Effect<void>;
   readonly entries: Effect.Effect<Map<string, unknown>>;
   readonly transaction: <A, E>(
@@ -57,6 +62,10 @@ const Value = Schema.Struct({
 export const CacheRow = Schema.Struct({
   generation: Schema.Finite,
   schedule: Schema.Boolean,
+  /** The source answered, but nothing matched. Rows from before this field read as false. */
+  empty: Schema.Boolean.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(false)),
+  ),
   value: Schema.NullOr(Value),
   retryAt: Schema.Finite,
   leaseUntil: Schema.Finite,
@@ -71,7 +80,35 @@ export const EncodedRead = Schema.Struct({
 
 export type EncodedRead = typeof EncodedRead.Type;
 
+/** A row without its body: enough to decide what to reclaim or evict. */
+type RowSummary = Omit<CacheRow, "value"> & {
+  readonly value: { readonly bytes: number; readonly fetchedAt: number } | null;
+};
+
+const summarize = (row: CacheRow): RowSummary => ({
+  ...row,
+  value: row.value && {
+    bytes: row.value.bytes,
+    fetchedAt: row.value.fetchedAt,
+  },
+});
+
 const prefix = "entry:";
+
+const storageKey = (query: ResourceQuery) => `${prefix}${cacheKey(query)}`;
+
+/** Every lookup depends on these, so a lookup never evicts them. */
+const pinnedKeys = new Set(
+  Arr.map(
+    [
+      { resource: "items-catalog" },
+      { resource: "arcs-catalog" },
+      { resource: "events-schedule" },
+      { resource: "traders" },
+    ] as const,
+    storageKey,
+  ),
+);
 
 const decodeRow = Schema.decodeUnknownEffect(CacheRow);
 
@@ -83,10 +120,34 @@ const rowAt = Effect.fnUntraced(function* (storage: CacheStorage, key: string) {
     : Option.some(yield* decodeRow(row).pipe(Effect.orDie));
 });
 
-const usable = (row: CacheRow, now: number, policy: CachePolicy) =>
+const usable = (row: RowSummary, now: number, policy: CachePolicy) =>
   Predicate.isNotNull(row.value) &&
   now - row.value.fetchedAt <=
     (row.schedule ? policy.scheduleFreshMs - 1 : policy.metadataFallbackMs);
+
+const freshMs = (row: RowSummary, policy: CachePolicy) => {
+  if (row.schedule) return policy.scheduleFreshMs;
+
+  return row.empty ? policy.emptyFreshMs : policy.metadataFreshMs;
+};
+
+/** Failed and empty lookups go first, then whatever was refreshed longest ago. */
+const evictionOrder = Order.combine(
+  Order.mapInput(
+    Order.Boolean,
+    ([, row]: readonly [string, RowSummary]) =>
+      Predicate.isNotNull(row.value) && !row.empty,
+  ),
+  Order.mapInput(
+    Order.Number,
+    ([, row]: readonly [string, RowSummary]) => row.generation,
+  ),
+);
+
+const bytesExcept = (rows: ReadonlyMap<string, RowSummary>, key: string) =>
+  Arr.reduce([...rows], 0, (total, [entryKey, row]) =>
+    entryKey === key ? total : total + (row.value?.bytes ?? 0),
+  );
 
 const fallback = (
   row: CacheRow,
@@ -118,6 +179,7 @@ export const makeCache = Effect.fnUntraced(function* (
   const fetchEncoded = Effect.fnUntraced(function* <A, I>(
     query: ResourceQuery,
     schema: Schema.Codec<A, I>,
+    isEmpty: Predicate.Predicate<A> = () => false,
   ) {
     const value = yield* source.fetch(query, schema);
 
@@ -128,9 +190,11 @@ export const makeCache = Effect.fnUntraced(function* (
       ),
     );
 
-    return yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(
-      encoded,
-    ).pipe(Effect.orDie);
+    const body = yield* Schema.encodeEffect(
+      Schema.fromJsonString(Schema.Unknown),
+    )(encoded).pipe(Effect.orDie);
+
+    return { body, empty: isEmpty(value) };
   });
 
   const fetch = (query: ResourceQuery) =>
@@ -142,6 +206,7 @@ export const makeCache = Effect.fnUntraced(function* (
         (query) =>
           source.fetchCatalog(query.resource).pipe(
             Effect.flatMap(Schema.encodeEffect(Schema.fromJsonString(Catalog))),
+            Effect.map((body) => ({ body, empty: false })),
             Effect.mapError(
               () =>
                 new DataUnavailable({
@@ -152,10 +217,14 @@ export const makeCache = Effect.fnUntraced(function* (
           ),
       ),
       Match.when({ resource: "items" }, (query) =>
-        fetchEncoded(query, ItemAPIResponse),
+        fetchEncoded(query, ItemAPIResponse, ({ data }) =>
+          Arr.isReadonlyArrayEmpty(data),
+        ),
       ),
       Match.when({ resource: "arcs" }, (query) =>
-        fetchEncoded(query, ArcsAPIResponse),
+        fetchEncoded(query, ArcsAPIResponse, ({ data }) =>
+          Arr.isReadonlyArrayEmpty(data),
+        ),
       ),
       Match.when({ resource: "traders" }, (query) =>
         fetchEncoded(query, TradersAPIResponse),
@@ -166,6 +235,69 @@ export const makeCache = Effect.fnUntraced(function* (
       Match.exhaustive,
     );
 
+  /**
+   * Summaries of every stored row, loaded once so that a miss does not read all
+   * the bodies. This object is the only writer, so the copy stays accurate. It
+   * is dropped when a transaction does not commit.
+   */
+  let index: Map<string, RowSummary> | undefined;
+
+  const loadIndex = Effect.gen(function* () {
+    if (Predicate.isNotUndefined(index)) return index;
+    const loaded = new Map<string, RowSummary>();
+
+    for (const [key, raw] of yield* storage.entries)
+      loaded.set(key, summarize(yield* decodeRow(raw).pipe(Effect.orDie)));
+
+    index = loaded;
+
+    return loaded;
+  });
+
+  const transaction = <A, E>(effect: Effect.Effect<A, E>) =>
+    storage.transaction(effect).pipe(
+      Effect.onExit((exit) =>
+        Effect.sync(() => {
+          if (Exit.isFailure(exit)) index = undefined;
+        }),
+      ),
+    );
+
+  const putRow = Effect.fnUntraced(function* (key: string, row: CacheRow) {
+    yield* storage.put(key, row);
+    (yield* loadIndex).set(key, summarize(row));
+  });
+
+  const removeRow = Effect.fnUntraced(function* (key: string) {
+    yield* storage.remove(key);
+    (yield* loadIndex).delete(key);
+  });
+
+  /** Evicts other lookups until `fits` holds. Answers whether it does. */
+  const evictUntil = Effect.fnUntraced(function* (
+    key: string,
+    now: number,
+    fits: (rows: ReadonlyMap<string, RowSummary>) => boolean,
+  ) {
+    const candidates = Arr.sort(
+      Arr.filter(
+        [...(yield* loadIndex)],
+        ([entryKey, row]) =>
+          entryKey !== key &&
+          !pinnedKeys.has(entryKey) &&
+          row.leaseUntil <= now,
+      ),
+      evictionOrder,
+    );
+
+    for (const [entryKey] of candidates) {
+      if (fits(yield* loadIndex)) return true;
+      yield* removeRow(entryKey);
+    }
+
+    return fits(yield* loadIndex);
+  });
+
   const read = Effect.fn("ArcCache.read")(function* (input: ResourceQuery) {
     const query = yield* Schema.decodeEffect(ResourceQuery)(input).pipe(
       Effect.mapError(
@@ -174,7 +306,7 @@ export const makeCache = Effect.fnUntraced(function* (
       ),
     );
 
-    const key = `${prefix}${cacheKey(query)}`;
+    const key = storageKey(query);
 
     if (new TextEncoder().encode(key).byteLength > 2048) {
       return yield* new DataUnavailable({
@@ -201,7 +333,7 @@ export const makeCache = Effect.fnUntraced(function* (
           Effect.gen(function* () {
             const now = yield* Clock.currentTimeMillis;
 
-            const claim = yield* storage.transaction(
+            const claim = yield* transaction(
               Effect.gen(function* () {
                 const row = yield* rowAt(storage, key);
 
@@ -211,12 +343,7 @@ export const makeCache = Effect.fnUntraced(function* (
                 ) {
                   const age = now - row.value.value.fetchedAt;
 
-                  if (
-                    age <
-                    (row.value.schedule
-                      ? policy.scheduleFreshMs
-                      : policy.metadataFreshMs)
-                  ) {
+                  if (age < freshMs(row.value, policy)) {
                     return {
                       kind: "ready",
                       result: {
@@ -239,35 +366,32 @@ export const makeCache = Effect.fnUntraced(function* (
                   if (Option.isSome(cached))
                     return { kind: "ready", result: cached.value } as const;
 
-                  return yield* new DataUnavailable({
-                    resource: query.resource,
+                  return {
+                    kind: "unavailable",
                     reason:
                       row.value.leaseUntil > now ? "refreshing" : "source",
-                  });
+                  } as const;
                 }
 
-                const entries = yield* storage.entries;
-                let count = entries.size;
-
-                for (const [entryKey, raw] of entries) {
-                  if (entryKey === key) continue;
-                  const entry = yield* decodeRow(raw).pipe(Effect.orDie);
-
+                for (const [entryKey, entry] of yield* loadIndex) {
                   if (
+                    entryKey !== key &&
                     !usable(entry, now, policy) &&
                     entry.retryAt <= now &&
                     entry.leaseUntil <= now
-                  ) {
-                    yield* storage.remove(entryKey);
-                    count--;
-                  }
+                  )
+                    yield* removeRow(entryKey);
                 }
 
-                if (Option.isNone(row) && count >= policy.maxKeys) {
-                  return yield* new DataUnavailable({
-                    resource: query.resource,
-                    reason: "capacity",
-                  });
+                if (
+                  Option.isNone(row) &&
+                  !(yield* evictUntil(
+                    key,
+                    now,
+                    (rows) => rows.size < policy.maxKeys,
+                  ))
+                ) {
+                  return { kind: "unavailable", reason: "capacity" } as const;
                 }
 
                 const previous = yield* storage.get("generation");
@@ -278,9 +402,10 @@ export const makeCache = Effect.fnUntraced(function* (
                   ).pipe(Effect.orDie)) + 1;
 
                 yield* storage.put("generation", generation);
-                yield* storage.put(key, {
+                yield* putRow(key, {
                   generation,
                   schedule: query.resource === "events-schedule",
+                  empty: Option.exists(row, (row) => row.empty),
                   value: Option.match(row, {
                     onNone: () => null,
                     onSome: (row) => row.value,
@@ -293,17 +418,24 @@ export const makeCache = Effect.fnUntraced(function* (
                       ? policy.catalogTimeoutMs
                       : policy.sourceTimeoutMs) +
                     1_000,
-                } satisfies CacheRow);
+                });
 
                 return { kind: "fetch", generation } as const;
               }),
             );
 
             if (claim.kind === "ready") return claim.result;
+
+            if (claim.kind === "unavailable")
+              return yield* new DataUnavailable({
+                resource: query.resource,
+                reason: claim.reason,
+              });
+
             const response = yield* fetch(query).pipe(Effect.result);
             const completedAt = yield* Clock.currentTimeMillis;
 
-            const completion = yield* storage.transaction(
+            const completion = yield* transaction(
               Effect.gen(function* () {
                 const current = yield* rowAt(storage, key);
 
@@ -318,23 +450,23 @@ export const makeCache = Effect.fnUntraced(function* (
                 }
 
                 if (Result.isSuccess(response)) {
-                  const body = response.success;
+                  const { body, empty } = response.success;
                   const bytes = new TextEncoder().encode(body).byteLength;
-                  const entries = yield* storage.entries;
-                  let total = bytes;
 
-                  for (const [entryKey, raw] of entries) {
-                    if (entryKey === key) continue;
-                    const entry = yield* decodeRow(raw).pipe(Effect.orDie);
-                    total += entry.value?.bytes ?? 0;
-                  }
+                  const fits =
+                    bytes <=
+                      Math.min(policy.maxEntryBytes, policy.maxCacheBytes) &&
+                    (yield* evictUntil(
+                      key,
+                      completedAt,
+                      (rows) =>
+                        bytes + bytesExcept(rows, key) <= policy.maxCacheBytes,
+                    ));
 
-                  if (
-                    bytes <= policy.maxEntryBytes &&
-                    total <= policy.maxCacheBytes
-                  ) {
-                    yield* storage.put(key, {
+                  if (fits) {
+                    yield* putRow(key, {
                       ...current.value,
+                      empty,
                       value: { body, bytes, fetchedAt: completedAt },
                       retryAt: 0,
                       leaseUntil: 0,
@@ -350,7 +482,7 @@ export const makeCache = Effect.fnUntraced(function* (
                   }
                 }
 
-                yield* storage.put(key, {
+                yield* putRow(key, {
                   ...current.value,
                   retryAt: completedAt + policy.retryCooldownMs,
                   leaseUntil: 0,
@@ -381,10 +513,9 @@ export const makeCache = Effect.fnUntraced(function* (
     );
   });
 
-  const reset = storage.transaction(
+  const reset = transaction(
     Effect.gen(function* () {
-      for (const key of (yield* storage.entries).keys())
-        yield* storage.remove(key);
+      for (const key of (yield* storage.entries).keys()) yield* removeRow(key);
     }),
   );
 
@@ -397,7 +528,7 @@ export const makeCache = Effect.fnUntraced(function* (
     const resource =
       kind === "events-maps" ? "events-schedule" : (`${kind}-catalog` as const);
 
-    const row = yield* rowAt(storage, `${prefix}${cacheKey({ resource })}`);
+    const row = yield* rowAt(storage, storageKey({ resource }));
     const now = yield* Clock.currentTimeMillis;
 
     if (

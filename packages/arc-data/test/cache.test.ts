@@ -15,7 +15,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
-import { dataFromReader } from "../src/cache.js";
+import { dataFromReader, makeCache } from "../src/cache.js";
 import { getItem } from "../src/items.js";
 import { ItemAPIResponse } from "../src/schema.js";
 import { cacheKey, cachePolicy } from "../src/source.js";
@@ -239,12 +239,11 @@ describe("persistent cache policy", () => {
   );
 
   test(
-    "query, entry, key and byte limits preserve usable fallback and reclaim only fully expired entries",
+    "query and entry limits preserve usable fallback and fully expired entries are reclaimed",
     Effect.gen(function* () {
       const fixture = yield* makeFixture({
         policy: {
           ...cachePolicy,
-          maxKeys: 1,
           maxCacheBytes: 256,
           maxEntryBytes: 256,
         },
@@ -262,11 +261,6 @@ describe("persistent cache policy", () => {
       expect(
         (yield* fixture.cache
           .read({ resource: "items", params: { limit: 101 } })
-          .pipe(Effect.result))._tag,
-      ).toBe("Failure");
-      expect(
-        (yield* fixture.cache
-          .read({ resource: "items", params: { id: "other" } })
           .pipe(Effect.result))._tag,
       ).toBe("Failure");
       expect(fixture.calls).toHaveLength(1);
@@ -407,20 +401,151 @@ describe("persistent cache policy", () => {
   );
 
   test(
-    "total cache bytes reject a new value while retaining every usable fallback",
+    "a full cache evicts empty lookups first, then the oldest, and never the shared resources",
+    Effect.gen(function* () {
+      const fixture = yield* makeFixture({
+        policy: { ...cachePolicy, maxKeys: 4 },
+      });
+
+      const lookup = (id: string) =>
+        fixture.cache.read({ resource: "items", params: { id } });
+
+      const stored = Effect.map(fixture.storage.entries, (rows) =>
+        Arr.map([...rows.keys()], (key) =>
+          Str.replace(/^entry:v1:json:\/(items\?id=)?/, "")(key),
+        ),
+      );
+
+      fixture.body({
+        data: { Apollo: [], Celeste: [], Lance: [], Shani: [], TianWen: [] },
+      });
+      yield* fixture.cache.read({ resource: "traders" });
+      fixture.body(changed);
+      yield* lookup("oldest");
+      yield* lookup("newer");
+      fixture.body({ data: [] });
+      yield* lookup("typo");
+      fixture.body(changed);
+      yield* lookup("first");
+      expect(yield* stored).toEqual(["traders", "oldest", "newer", "first"]);
+      yield* lookup("second");
+      expect(yield* stored).toEqual(["traders", "newer", "first", "second"]);
+      fixture.body({ data: [] });
+
+      for (const id of Arr.makeBy(20, (index) => `typo-${index}`))
+        yield* lookup(id);
+      yield* fixture.cache.read({ resource: "events-schedule" });
+      expect(yield* stored).toContain("events-schedule");
+      expect(yield* stored).toContain("traders");
+      expect((yield* fixture.storage.entries).size).toBe(4);
+    }),
+  );
+
+  test(
+    "a lookup that is still refreshing is not evicted",
+    Effect.gen(function* () {
+      const fixture = yield* makeFixture({
+        policy: { ...cachePolicy, maxKeys: 1 },
+      });
+
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      fixture.respond(() =>
+        Effect.gen(function* () {
+          yield* Deferred.succeed(started, undefined);
+          yield* Deferred.await(release);
+
+          return Response.json(changed);
+        }),
+      );
+      const first = yield* fixture.cache.read(itemQuery).pipe(Effect.forkChild);
+      yield* Deferred.await(started);
+
+      const refused = yield* fixture.cache
+        .read({ resource: "items", params: { id: "other" } })
+        .pipe(Effect.flip);
+
+      expect(refused.reason).toBe("capacity");
+      yield* Deferred.succeed(release, undefined);
+      expect((yield* Fiber.join(first)).provenance.freshness).toBe("fresh");
+    }),
+  );
+
+  test(
+    "a new value evicts older ones to stay within the total byte limit",
     Effect.gen(function* () {
       const fixture = yield* makeFixture({
         policy: { ...cachePolicy, maxCacheBytes: 100 },
       });
 
-      const original = yield* fixture.cache.read(itemQuery);
-      expect(
-        (yield* fixture.cache
-          .read({ resource: "items", params: { id: "other" } })
-          .pipe(Effect.result))._tag,
-      ).toBe("Failure");
-      expect(yield* fixture.cache.read(itemQuery)).toEqual(original);
+      yield* fixture.cache.read(itemQuery);
+      yield* fixture.cache.read({ resource: "items", params: { id: "other" } });
+      expect([...(yield* fixture.storage.entries).keys()]).toEqual([
+        "entry:v1:json:/items?id=other",
+      ]);
       expect(fixture.calls).toHaveLength(2);
+    }),
+  );
+
+  test(
+    "an empty result is checked again after an hour and still covers an outage",
+    Effect.gen(function* () {
+      const fixture = yield* makeFixture();
+      fixture.body({ data: [] });
+      const empty = yield* fixture.cache.read(itemQuery);
+      yield* TestClock.setTime(cachePolicy.emptyFreshMs - 1);
+      yield* fixture.cache.read(itemQuery);
+      expect(fixture.calls).toHaveLength(1);
+      yield* TestClock.setTime(cachePolicy.emptyFreshMs);
+      fixture.body({}, 503);
+      expect(yield* fixture.cache.read(itemQuery)).toEqual({
+        body: empty.body,
+        provenance: { freshness: "fallback", fetchedAt: 0 },
+      });
+      yield* TestClock.setTime(
+        cachePolicy.emptyFreshMs + cachePolicy.retryCooldownMs,
+      );
+      fixture.body(changed);
+      const found = yield* fixture.cache.read(itemQuery);
+      expect(found.body).toContain("New sensors");
+      yield* TestClock.setTime(2 * cachePolicy.emptyFreshMs + 60_000);
+      expect(yield* fixture.cache.read(itemQuery)).toEqual(found);
+    }),
+  );
+
+  test(
+    "misses read the stored rows once and rows from before empty results were marked stay readable",
+    Effect.gen(function* () {
+      const fixture = yield* makeFixture();
+      yield* fixture.storage.put("entry:v1:json:/items?id=legacy", {
+        generation: 1,
+        schedule: false,
+        value: { body: '{"data":[]}', bytes: 11, fetchedAt: 0 },
+        retryAt: 0,
+        leaseUntil: 0,
+      });
+      let scans = 0;
+
+      const cache = yield* makeCache({
+        ...fixture.storage,
+        entries: Effect.suspend(() => {
+          scans++;
+
+          return fixture.storage.entries;
+        }),
+      }).pipe(Effect.provide(fixture.source));
+
+      const legacy = yield* cache.read({
+        resource: "items",
+        params: { id: "legacy" },
+      });
+
+      expect(legacy.body).toBe('{"data":[]}');
+
+      for (const id of ["a", "b", "c"])
+        yield* cache.read({ resource: "items", params: { id } });
+      expect(fixture.calls).toHaveLength(3);
+      expect(scans).toBe(1);
     }),
   );
 
