@@ -32,7 +32,7 @@ const CommandRow = (h: Builder, model: LandingModel, name: CommandName) => {
         h.a
           .attr("href", "#try")
           .attr("rel", nativeNavigation)
-          .attr("aria-label", `Try ${name} in the chat`)
+          .attr("aria-label", `Try ${name} in the example chat`)
           .on("click", LandingMessage.SelectedCommand({ command: name }))
           .class(buttonVariants({ variant: "groundSecondary" }))
           .children("Try it"),

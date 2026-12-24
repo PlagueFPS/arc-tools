@@ -18,9 +18,6 @@ declare global {
   }
 
   namespace Cloudflare {
-    interface Env extends WebsiteEnv {
-      /** Absent in tests, which run without it. */
-      CHAT_LIMIT?: RateLimit;
-    }
+    interface Env extends WebsiteEnv {}
   }
 }

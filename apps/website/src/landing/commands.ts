@@ -1,14 +1,5 @@
-import {
-  ChatAnswer,
-  ChatLookup,
-  ChatNames,
-  ChatQuestion,
-} from "@arctools/bot-contracts/chat";
 import { Effect, Layer, Schema } from "effect";
-import { HttpClient } from "effect/http";
 import { Command } from "effect/ui";
-
-import { chatAnswerPath, chatNamesPath } from "../routes";
 
 class ClipboardUnavailable extends Schema.TaggedError<
   ClipboardUnavailable,
@@ -67,55 +58,51 @@ export class HoldCopied extends Command.Service<HoldCopied>()(
   static readonly layer = this.toLayer(() => Effect.sleep("2 seconds"));
 }
 
-/** Waits for the dial to settle, so spinning past a stop asks nothing. */
-export class RestDial extends Command.Service<RestDial>()("landing/RestDial", {
-  success: Schema.Void,
-}) {
-  static readonly layer = this.toLayer(() => Effect.sleep("350 millis"));
+/** How long the bot seems to type. A newer command restarts it. */
+export class TypeReply extends Command.Service<TypeReply>()(
+  "landing/TypeReply",
+  { success: Schema.Void, mode: "switch" },
+) {
+  static readonly layer = this.toLayer(() => Effect.sleep("700 millis"));
 }
 
-/** Runs a command on the real bot. None means it could not be reached. */
-export class AskBot extends Command.Service<AskBot>()("landing/AskBot", {
-  args: ChatQuestion.fields,
-  success: Schema.Option(Schema.String),
-}) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = HttpClient.filterStatusOk(yield* HttpClient.HttpClient);
+/** Whether someone can see the chat and is not pointing at it or reading back. */
+const isWatchingChat = Effect.sync(() => {
+  const demo = document.getElementById("try");
+  const log = demo?.querySelector("[role=log]");
 
-      return (question) =>
-        client.get(chatAnswerPath, { urlParams: question }).pipe(
-          Effect.flatMap((response) => response.json),
-          Effect.flatMap(Schema.decodeUnknownEffect(ChatAnswer)),
-          Effect.timeout("8 seconds"),
-          Effect.map(({ text }) => text),
-          Effect.option,
-        );
-    }),
+  if (document.hidden || !demo || !log) return false;
+  const bounds = log.getBoundingClientRect();
+
+  return (
+    bounds.bottom > 0 &&
+    bounds.top < innerHeight &&
+    log.scrollHeight - log.scrollTop - log.clientHeight < 32 &&
+    !demo.matches(":focus-within") &&
+    !log.matches(":hover")
   );
-}
+});
 
-/** Finds names from the game once typing pauses. A newer draft replaces it. */
-export class FindNames extends Command.Service<FindNames>()(
-  "landing/FindNames",
+/**
+ * Leaves time to read an answer, for as long as nobody is watching. False
+ * when the visitor asked for less motion, so the chat should not play at all.
+ */
+export class ReadAnswer extends Command.Service<ReadAnswer>()(
+  "landing/ReadAnswer",
   {
-    args: ChatLookup.fields,
-    success: Schema.Array(Schema.String),
+    args: { milliseconds: Schema.Int },
+    success: Schema.Boolean,
     mode: "switch",
   },
 ) {
   static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = HttpClient.filterStatusOk(yield* HttpClient.HttpClient);
+    Effect.fnUntraced(function* ({ milliseconds }) {
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
+      yield* Effect.sleep(milliseconds);
 
-      return (lookup) =>
-        Effect.sleep("150 millis").pipe(
-          Effect.andThen(client.get(chatNamesPath, { urlParams: lookup })),
-          Effect.flatMap((response) => response.json),
-          Effect.flatMap(Schema.decodeUnknownEffect(ChatNames)),
-          Effect.timeout("4 seconds"),
-          Effect.orElseSucceed((): ReadonlyArray<string> => []),
-        );
+      while (!(yield* isWatchingChat)) yield* Effect.sleep("1 second");
+
+      return true;
     }),
   );
 }
@@ -123,7 +110,6 @@ export class FindNames extends Command.Service<FindNames>()(
 export const LandingCommands = Layer.mergeAll(
   CopyCommand.layer,
   HoldCopied.layer,
-  RestDial.layer,
-  AskBot.layer,
-  FindNames.layer,
+  TypeReply.layer,
+  ReadAnswer.layer,
 );

@@ -1,20 +1,16 @@
 import { Option, Schema } from "effect";
 import { UiSchema } from "effect/ui";
 
-import { Exchange } from "./chat";
+import { Exchange, viewerAt } from "./chat";
 import { Command, Platform } from "./domain";
 
 export const LandingMessage = UiSchema.TaggedEnum({
   SelectedCommand: { command: Command },
   TurnedDial: { index: Schema.Int },
-  /** The dial has been still for a moment. */
-  RestedDial: { id: Schema.Int },
-  TypedDraft: { draft: Schema.String },
-  PickedCompletion: { text: Schema.String },
-  RequestedCompletions: { open: Schema.Boolean },
-  SubmittedDraft: {},
-  FoundNames: { names: Schema.Array(Schema.String) },
-  GotAnswer: { id: Schema.Int, text: Schema.Option(Schema.String) },
+  /** The bot has finished typing. */
+  Replied: { id: Schema.Int },
+  /** The newest answer has been up long enough. */
+  ReadAnswer: { played: Schema.Boolean },
   SelectedPlatform: { platform: Platform },
   ToggledQuestions: { open: Schema.Array(Schema.String) },
   ClickedCopyCommand: { text: Schema.String },
@@ -31,10 +27,8 @@ export const LandingModel = Schema.Struct({
   platform: Platform,
   exchanges: Schema.Array(Exchange),
   nextId: Schema.Int,
-  draft: Schema.String,
-  completing: Schema.Boolean,
-  /** Names from the game that match the draft. */
-  names: Schema.Array(Schema.String),
+  /** The chat goes through the commands by itself until someone picks one. */
+  playing: Schema.Boolean,
   openQuestions: Schema.Array(Schema.String),
   copied: Schema.Option(Schema.String),
   announcement: Schema.String,
@@ -45,11 +39,9 @@ export type LandingModel = typeof LandingModel.Type;
 export const initialModel = (): LandingModel => ({
   command: "find",
   platform: "twitch",
-  exchanges: [],
-  nextId: 0,
-  draft: "",
-  completing: false,
-  names: [],
+  exchanges: [{ id: 0, author: viewerAt(0), command: "find", answered: true }],
+  nextId: 1,
+  playing: true,
   openQuestions: [],
   copied: Option.none(),
   announcement: "",

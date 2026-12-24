@@ -86,18 +86,3 @@ test(
     expect((yield* request("/oauth/twitch/enroll/status")).status).toBe(401);
   }),
 );
-
-test(
-  "the chat reads its question in the Worker and is a 503 without the Bot",
-  Effect.gen(function* () {
-    const answer = "/chat/answer?command=find&input=sensors";
-
-    expect((yield* request(answer)).status).toBe(503);
-    expect((yield* request("/chat/names?kind=items&query=ba")).status).toBe(
-      503,
-    );
-    expect((yield* request("/chat/answer?command=drop")).status).toBe(400);
-    expect((yield* request(answer, { method: "POST" })).status).toBe(405);
-    expect((yield* request(answer, { method: "HEAD" })).status).toBe(405);
-  }),
-);

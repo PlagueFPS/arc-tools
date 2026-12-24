@@ -55,7 +55,7 @@ const Stops = (h: Builder, model: LandingModel) => {
   });
 };
 
-/** The horizon as a rotary dial. Turning it asks the bot in the chat below. */
+/** The horizon as a rotary dial. Turning it plays that command in the chat below. */
 export const Dial = (h: Builder, model: LandingModel) =>
   Horizon(h)
     .id("try")

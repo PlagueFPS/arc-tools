@@ -1,62 +1,33 @@
-import { Option } from "effect";
+import { Array as Arr } from "effect";
 import { expect, it } from "vitest";
 
-import { completions, lookupIn, noteFor, questionIn, rewritten } from "./chat";
+import { type Exchange, commandText, posted } from "./chat";
 
-it.each([
-  { text: "!find sensors", command: "find", input: "sensors" },
-  { text: "/find item:light bulb", command: "find", input: "light bulb" },
-  {
-    text: "/event event_or_map:blue gate",
-    command: "event",
-    input: "blue gate",
-  },
-  { text: "  !SELL Battery ", command: "sell", input: "Battery" },
-  { text: "!active", command: "active", input: "" },
-  { text: "!active please", command: "active", input: "" },
-])("$text asks the bot", ({ text, command, input }) => {
-  expect(questionIn(text)).toEqual(Option.some({ command, input }));
-});
+const add = (exchanges: ReadonlyArray<Exchange>, id: number) =>
+  posted(exchanges, { id, author: "you", command: "active" });
 
-it.each(["hello", "find sensors", "!drop sensors", "!find", "/find item:"])(
-  "%s is not sent",
-  (text) => {
-    expect(questionIn(text)).toEqual(Option.none());
-  },
-);
-
-it("says why a message was not sent", () => {
-  expect(noteFor("hello", "twitch")).toContain("!find sensors");
-  expect(noteFor("!craft", "discord")).toContain("/craft item:<item>");
-});
-
-it("looks names up only while one is being typed", () => {
-  expect(lookupIn("!loot ba")).toEqual(
-    Option.some({ kind: "arcs", query: "ba" }),
+it("writes each command as its platform does", () => {
+  expect(commandText("find", "twitch")).toBe("!find sensors");
+  expect(commandText("event", "discord")).toBe(
+    "/event event_or_map:night raid",
   );
-  expect(lookupIn("!loot ")).toEqual(Option.none());
-  expect(lookupIn("!active")).toEqual(Option.none());
+  expect(commandText("active", "discord")).toBe("/active");
 });
 
-it("finishes the command first, then its name", () => {
-  const complete = (draft: string, names: ReadonlyArray<string> = []) =>
-    completions({ draft, names, platform: "twitch" });
-
-  expect(complete("")).toHaveLength(10);
-  expect(complete("!rec")).toEqual(["!recycle ", "!recycleto "]);
-  expect(complete("!sell ")).toEqual(["!sell sensors"]);
-  // Names found for an older draft drop out as typing goes on.
-  expect(complete("!sell bat", ["Battery", "Bandage"])).toEqual([
-    "!sell Battery",
-  ]);
-  expect(complete("hello")).toEqual([]);
-});
-
-it("rewrites a sent command for the other platform", () => {
-  expect(rewritten("!find light bulb", "discord")).toBe(
-    "/find item:light bulb",
+it("drops the oldest messages and any the bot has not answered", () => {
+  const full = Arr.reduce(
+    Arr.range(1, 20),
+    Arr.empty<Exchange>(),
+    (exchanges, id) =>
+      Arr.map(add(exchanges, id), (exchange) => ({
+        ...exchange,
+        answered: true,
+      })),
   );
-  expect(rewritten("/event event_or_map:dam", "twitch")).toBe("!event dam");
-  expect(rewritten("!active", "discord")).toBe("/active");
-  expect(rewritten("hello", "discord")).toBe("hello");
+
+  expect(full).toHaveLength(12);
+  expect(full[0]?.id).toBe(9);
+  const ids = Arr.map(add(add(full, 21), 22), ({ id }) => id);
+  expect(ids).not.toContain(21);
+  expect(ids).toHaveLength(12);
 });

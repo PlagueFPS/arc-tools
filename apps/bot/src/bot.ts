@@ -2,7 +2,6 @@ import * as Cloudflare from "@alchemy.run/cloudflare";
 import { Suggestions } from "@arctools/arc-data/autocomplete";
 import {
   ArcCacheDO,
-  bindData,
   bindSuggestions,
   type CacheSource,
 } from "@arctools/arc-data/cloudflare";
@@ -93,9 +92,6 @@ export const botLayer = <R = never>(
         Effect.provide(bindings),
       );
 
-      // oxlint-disable-next-line effecttsgo/strict-effect-provide -- This Worker adapter is the composition root for runtime services.
-      const dataClient = yield* bindData.pipe(Effect.provide(bindings));
-
       const revision = yield* buildRevision;
       const hash = yield* manifestHash;
       // oxlint-disable-next-line effecttsgo/strict-effect-provide -- This Worker or Durable Object adapter is the composition root for its runtime services.
@@ -120,8 +116,6 @@ export const botLayer = <R = never>(
         ...botOperations({
           account: client,
           enrollment: enrollmentClient,
-          data: dataClient,
-          suggestions: suggestionsClient,
           operatorSecret,
         }),
         fetch: Effect.gen(function* () {

@@ -1,83 +1,51 @@
 import type { CommandName } from "@arctools/commands/catalog";
-import { Array as Arr, Option, String as Str } from "effect";
+import { Array as Arr, Option } from "effect";
 import { Command, Component } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import {
   type Exchange,
-  Reply,
-  commandIn,
-  demoText,
-  lookupIn,
-  noteFor,
-  questionIn,
-  rewritten,
-  shownExchanges,
+  posted,
+  readingTime,
+  stopAfter,
+  viewerAt,
 } from "./chat";
 import {
-  AskBot,
   CopyCommand,
-  FindNames,
   HoldCopied,
   LandingCommands,
-  RestDial,
+  ReadAnswer,
+  TypeReply,
 } from "./commands";
-import { stops } from "./domain";
+import { stopIndex, stops } from "./domain";
 import { LandingMessage, LandingModel, initialModel } from "./message";
 import { view } from "./view";
 
-/** Posts a message. It is `Asking` when the bot would answer it. */
-const post = (
+/** Puts a command at the top of the dial and in the chat. */
+const asked = (
   model: LandingModel,
-  text: string,
-  from: Exchange["from"],
-): LandingModel => {
-  const kept = Arr.filter(
-    model.exchanges,
-    (exchange, index) =>
-      from === "visitor" ||
-      exchange.from === "visitor" ||
-      index < model.exchanges.length - 1,
-  );
-
-  return {
-    ...model,
-    command: Option.getOrElse(commandIn(text), () => model.command),
-    exchanges: Arr.takeRight(
-      Arr.append(kept, {
-        id: model.nextId,
-        text,
-        from,
-        reply: Option.match(questionIn(text), {
-          onNone: () => Reply.Note({ text: noteFor(text, model.platform) }),
-          onSome: () => Reply.Asking(),
-        }),
-      }),
-      shownExchanges,
-    ),
-    nextId: model.nextId + 1,
-  };
-};
-
-const ask = (id: number, text: string) =>
-  Option.map(questionIn(text), (question) =>
-    AskBot.make(question).pipe(
-      Command.map((answer) => LandingMessage.GotAnswer({ id, text: answer })),
-    ),
-  );
-
-const turned = (model: LandingModel, command: CommandName) =>
-  post(model, demoText(command, model.platform), "dial");
-
-const rest = (id: number) =>
-  RestDial.make().pipe(Command.map(() => LandingMessage.RestedDial({ id })));
-
-const submitted = (model: LandingModel, text: string): LandingModel => ({
-  ...post(model, text, "visitor"),
-  draft: "",
-  completing: false,
-  names: [],
+  command: CommandName,
+  author: string,
+): LandingModel => ({
+  ...model,
+  command,
+  exchanges: posted(model.exchanges, { id: model.nextId, author, command }),
+  nextId: model.nextId + 1,
 });
+
+/** A visitor who picks a command takes over, so the chat stops playing. */
+const picked = (model: LandingModel, command: CommandName) => ({
+  ...asked(model, command, "you"),
+  playing: false,
+});
+
+const reply = (id: number) =>
+  TypeReply.make().pipe(Command.map(() => LandingMessage.Replied({ id })));
+
+const read = (command: CommandName) =>
+  ReadAnswer.make({ milliseconds: readingTime(command) }).pipe(
+    Command.map((played) => LandingMessage.ReadAnswer({ played })),
+  );
 
 export const LandingNoDeps = Html.component({
   name: "Landing",
@@ -87,82 +55,42 @@ export const LandingNoDeps = Html.component({
   init: ($) => {
     const model = initialModel();
 
-    return $.set(turned(model, model.command)).run(rest(model.nextId));
+    return $.set(model).run(read(model.command));
   },
   update: {
     SelectedCommand: ($, { command }) =>
-      $.set(turned($.model, command)).run(rest($.model.nextId)),
+      $.set(picked($.model, command)).run(reply($.model.nextId)),
     TurnedDial: ($, { index }) =>
       Option.match(Arr.get(stops, index), {
         onNone: () => $.model,
         onSome: (command) =>
           command === $.model.command
             ? $.model
-            : $.set(turned($.model, command)).run(rest($.model.nextId)),
+            : $.set(picked($.model, command)).run(reply($.model.nextId)),
       }),
-    // A dial that moved on has replaced the message, so nobody asks for it.
-    RestedDial: ($, { id }) =>
-      Option.match(
-        Option.flatMap(
-          Arr.findFirst($.model.exchanges, (exchange) => exchange.id === id),
-          ({ text }) => ask(id, text),
+    Replied: ($, { id }) => {
+      const next = $.evolve({
+        exchanges: Arr.map((exchange: Exchange) =>
+          exchange.id === id ? { ...exchange, answered: true } : exchange,
         ),
-        { onNone: () => $.model, onSome: (command) => $.run(command) },
-      ),
-    TypedDraft: ($, { draft }) =>
-      Option.match(lookupIn(draft), {
-        onNone: () => $.evolve({ draft, names: [] }),
-        onSome: (lookup) =>
-          $.evolve({ draft }).run(
-            FindNames.make(lookup).pipe(
-              Command.map((names) => LandingMessage.FoundNames({ names })),
-            ),
+      });
+
+      return $.model.playing ? next.run(read($.model.command)) : next;
+    },
+    ReadAnswer: ($, { played }) => {
+      if (!$.model.playing) return $.model;
+      const index = stopIndex($.model.command);
+
+      return Option.match(played ? stopAfter(index) : Option.none(), {
+        // Every command has had its turn, or this visitor wants less motion.
+        onNone: () => $.evolve({ playing: false }),
+        onSome: (command) =>
+          $.set(asked($.model, command, viewerAt(index + 1))).run(
+            reply($.model.nextId),
           ),
-      }),
-    PickedCompletion: ($, { text }) =>
-      Option.match(ask($.model.nextId, text), {
-        // A bare command still needs its item, so offer those next.
-        onNone: () => $.evolve({ draft: text, completing: true, names: [] }),
-        onSome: (command) => $.set(submitted($.model, text)).run(command),
-      }),
-    RequestedCompletions: ($, { open }) => $.evolve({ completing: open }),
-    SubmittedDraft: ($) => {
-      const text = Str.trim($.model.draft);
-
-      if (text === "") return $.model;
-      const next = $.set(submitted($.model, text));
-
-      return Option.match(ask($.model.nextId, text), {
-        onNone: () => next,
-        onSome: (command) => next.run(command),
       });
     },
-    FoundNames: ($, { names }) => $.evolve({ names }),
-    GotAnswer: ($, { id, text }) =>
-      $.evolve({
-        exchanges: Arr.map((exchange: Exchange) =>
-          exchange.id === id
-            ? {
-                ...exchange,
-                reply: Option.match(text, {
-                  onNone: () => Reply.Unavailable(),
-                  onSome: (text) => Reply.Answered({ text }),
-                }),
-              }
-            : exchange,
-        ),
-      }),
-    SelectedPlatform: ($, { platform }) =>
-      $.evolve({
-        platform,
-        draft: "",
-        completing: false,
-        names: [],
-        exchanges: Arr.map($.model.exchanges, (exchange) => ({
-          ...exchange,
-          text: rewritten(exchange.text, platform),
-        })),
-      }),
+    SelectedPlatform: ($, { platform }) => $.evolve({ platform }),
     ToggledQuestions: ($, { open }) => $.evolve({ openQuestions: open }),
     ClickedCopyCommand: ($, { text }) =>
       $.run(

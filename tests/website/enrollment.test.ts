@@ -57,12 +57,6 @@ import {
   twitchEvent,
 } from "../cloud/signatures.js";
 
-/** These journeys never open the website's chat. */
-const noChat = {
-  data: Effect.die("Unexpected chat command"),
-  suggestions: Effect.die("Unexpected chat suggestion"),
-};
-
 const { test } = Test.make({ providers: Layer.empty });
 
 const origin = "https://fixture.invalid";
@@ -171,7 +165,6 @@ const fixture = Effect.fnUntraced(function* (
               ),
             ),
         }),
-        ...noChat,
         operatorSecret: Redacted.make("operator"),
       }),
     ),
@@ -879,7 +872,6 @@ test(
           botOperations({
             account: Effect.succeed(restored.service),
             enrollment: Effect.succeed(restored.enrollment),
-            ...noChat,
             operatorSecret: Redacted.make("operator"),
           }),
         ),

@@ -34,8 +34,6 @@ for (const [label, cookie, error, expected] of [
         completeOperatorOAuth: () => Effect.die("unused"),
         enrollmentLeave: () => Effect.die("Unexpected leave"),
         enrollmentStatus: () => new AccountError({ code: error }),
-        answerChat: () => Effect.die("unused"),
-        suggestNames: () => Effect.die("unused"),
       }),
     );
 

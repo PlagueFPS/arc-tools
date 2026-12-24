@@ -3,13 +3,7 @@ import { Effect, Layer } from "effect";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 
-import {
-  AskBot,
-  CopyCommand,
-  FindNames,
-  HoldCopied,
-  RestDial,
-} from "./commands";
+import { CopyCommand, HoldCopied, ReadAnswer, TypeReply } from "./commands";
 import { LandingNoDeps } from "./Landing";
 
 const { role } = HtmlLocator;
@@ -17,11 +11,8 @@ const { role } = HtmlLocator;
 const landing = HtmlPlay.make(LandingNoDeps, {});
 
 const Commands = Layer.mergeAll(
-  RestDial.toLayer(() => Effect.void),
-  AskBot.toLayer(({ command, input }) =>
-    Effect.succeedSome(`The answer about ${command} ${input}`),
-  ),
-  FindNames.toLayer(() => Effect.succeed(["Battery"])),
+  TypeReply.toLayer(() => Effect.void),
+  ReadAnswer.toLayer(() => Effect.never),
   CopyCommand.toLayer(() => Effect.succeed(true)),
   HoldCopied.toLayer(() => Effect.never),
 ).pipe(Layer.provideMerge(TestHost.layer()));
@@ -30,9 +21,7 @@ const dial = role("radiogroup", { name: "Commands to try" });
 
 const stop = (name: string) => Locator.inside(dial, role("radio", { name }));
 
-const chat = role("log", { name: "Chat with the bot" });
-
-const composer = role("combobox", { name: "Message the bot" });
+const chat = role("log", { name: "Example chat with the bot" });
 
 const platform = (name: string) =>
   Locator.inside(
@@ -66,42 +55,26 @@ layer(Commands, { buildPerTest: true })("landing", (it) => {
     }),
   );
 
-  it.effect("a stop on the dial asks the bot", () =>
+  it.effect("a stop on the dial adds its command to the chat", () =>
     Effect.gen(function* () {
       const page = yield* landing;
 
-      yield* page
-        .expect(chat)
-        .toHaveText(/!find sensors.*The answer about find sensors/s);
       yield* page.click(stop("sell"));
       yield* page.expect(stop("sell")).toHaveAttribute("aria-checked", "true");
       yield* page
         .expect(chat)
-        .toHaveText(/!sell sensors.*The answer about sell sensors/s);
+        .toHaveText(
+          /raider_elle: !find sensors.*you: !sell magnetic accelerator.*5500 coins/s,
+        );
     }),
   );
 
-  it.effect(
-    "a visitor picks a command, then its item, and gets an answer",
-    () =>
-      Effect.gen(function* () {
-        const page = yield* landing;
-
-        yield* page.type(composer, "!cr");
-        yield* page.click(role("option", { name: "!craft" }));
-        yield* page.type(composer, "!craft bat");
-        yield* page.click(role("option", { name: "!craft Battery" }));
-        yield* page.expect(chat).toHaveText(/The answer about craft Battery/);
-        yield* page.expect(composer).toHaveValue("");
-      }),
-  );
-
-  it.effect("the reference sends its command to the chat", () =>
+  it.effect("the reference plays its command in the chat", () =>
     Effect.gen(function* () {
       const page = yield* landing;
 
-      yield* page.click(role("link", { name: "Try loot in the chat" }));
-      yield* page.expect(chat).toHaveText(/The answer about loot bastion/);
+      yield* page.click(role("link", { name: "Try loot in the example chat" }));
+      yield* page.expect(chat).toHaveText(/you: !loot wasp.*Wasp Driver/s);
     }),
   );
 
@@ -121,6 +94,7 @@ layer(Commands, { buildPerTest: true })("landing", (it) => {
       yield* page
         .expect(role("button", { name: "Copy /find item:sensors" }))
         .toHaveCount(1);
+      yield* page.expect(chat).toHaveText(/\/find item:sensors/);
       yield* page
         .expect(role("tab", { name: "Discord" }))
         .toHaveAttribute("aria-selected", "true");

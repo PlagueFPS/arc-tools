@@ -2,108 +2,70 @@ import { expect, it } from "@effect/vitest";
 import { Array as Arr, Effect, Option } from "effect";
 import { Story } from "effect/ui/testing";
 
-import { Reply } from "./chat";
-import {
-  AskBot,
-  CopyCommand,
-  FindNames,
-  HoldCopied,
-  RestDial,
-} from "./commands";
+import { CopyCommand, HoldCopied, ReadAnswer, TypeReply } from "./commands";
+import { stops } from "./domain";
 import { LandingNoDeps } from "./Landing";
 import { LandingMessage, type LandingModel } from "./message";
 import { followed, restingStop } from "./turnDial";
 
 const landing = Story.make(LandingNoDeps, {});
 
-const texts = (model: LandingModel) =>
-  Arr.map(model.exchanges, ({ text }) => text);
+const commands = (model: LandingModel) =>
+  Arr.map(model.exchanges, ({ command }) => command);
 
-it.effect("the dial asks only for the stop it rests on", () =>
+it.effect("the chat plays every command once, then rests", () =>
   Effect.gen(function* () {
     const s = yield* landing;
 
-    s.keepPending(RestDial).send(LandingMessage.TurnedDial({ index: 2 }));
-    s.keepPending(RestDial).send(LandingMessage.TurnedDial({ index: 3 }));
-    expect(texts(s.model)).toEqual(["!buy sensors"]);
+    for (const command of stops.slice(1)) {
+      s.resolve(ReadAnswer, true).expectExact(TypeReply);
+      expect(s.model.command).toBe(command);
+      s.resolve(TypeReply, undefined).expectExact(ReadAnswer);
+    }
 
-    s.resolve(RestDial, undefined).resolve(RestDial, undefined);
-    s.resolve(RestDial, undefined).expectExact(AskBot);
-    s.resolve(AskBot, Option.some("Celeste, 10 seeds")).expectNone();
-    expect(s.model.exchanges[0]?.reply).toEqual(
-      Reply.Answered({ text: "Celeste, 10 seeds" }),
-    );
-
-    s.send(LandingMessage.TurnedDial({ index: 99 }));
-    expect(s.model.command).toBe("buy");
+    s.resolve(ReadAnswer, true).expectNone();
+    expect(commands(s.model)).toEqual(stops);
+    expect(s.model.playing).toBe(false);
   }),
 );
 
-it.effect("what a visitor sends stays, and turns the dial", () =>
+it.effect("picking a command stops the chat from playing on", () =>
   Effect.gen(function* () {
     const s = yield* landing;
 
-    s.resolve(RestDial, undefined).resolve(AskBot, Option.some("Security"));
-    s.send(LandingMessage.TypedDraft({ draft: "!sell battery" }));
-    s.resolve(FindNames, ["Battery"]).send(
-      LandingMessage.RequestedCompletions({ open: true }),
+    s.keepPending(ReadAnswer).send(
+      LandingMessage.SelectedCommand({ command: "craft" }),
     );
-    s.send(LandingMessage.SubmittedDraft());
-    expect(s.model).toMatchObject({
-      command: "sell",
-      draft: "",
-      completing: false,
+    expect(s.model.exchanges.at(-1)).toMatchObject({
+      author: "you",
+      answered: false,
     });
-
-    s.resolve(AskBot, Option.some("640 coins"));
-    s.send(LandingMessage.SelectedCommand({ command: "active" }));
-    s.keepPending(RestDial).send(
-      LandingMessage.SelectedCommand({ command: "upcoming" }),
-    );
-    expect(texts(s.model)).toEqual([
-      "!find sensors",
-      "!sell battery",
-      "!upcoming",
-    ]);
-    s.resolve(RestDial, undefined).resolve(RestDial, undefined);
-    s.resolve(AskBot, Option.none());
+    s.resolve(TypeReply, undefined);
+    s.resolve(ReadAnswer, true).expectNone();
+    expect(commands(s.model)).toEqual(["find", "craft"]);
   }),
 );
 
-it.effect("a message the bot would ignore gets a note", () =>
+it.effect("spinning past a stop leaves nothing in the chat", () =>
   Effect.gen(function* () {
     const s = yield* landing;
 
-    s.resolve(RestDial, undefined).resolve(AskBot, Option.none());
-    expect(s.model.exchanges[0]?.reply).toEqual(Reply.Unavailable());
+    s.resolve(ReadAnswer, false).expectNone();
+    expect(s.model.playing).toBe(false);
+    s.send(LandingMessage.TurnedDial({ index: 2 }));
+    s.keepPending(TypeReply).send(LandingMessage.TurnedDial({ index: 3 }));
+    s.resolve(TypeReply, undefined).expectNone();
+    expect(commands(s.model)).toEqual(["find", "buy"]);
 
-    s.send(LandingMessage.TypedDraft({ draft: "hello" }))
-      .send(LandingMessage.SubmittedDraft())
-      .expectNone();
-    expect(s.model.exchanges[1]?.reply._tag).toBe("Note");
-  }),
-);
-
-it.effect("picking a command asks for its item before sending", () =>
-  Effect.gen(function* () {
-    const s = yield* landing;
-
-    s.resolve(RestDial, undefined).resolve(AskBot, Option.none());
-    s.send(LandingMessage.PickedCompletion({ text: "!craft " })).expectNone();
-    expect(s.model).toMatchObject({ draft: "!craft ", completing: true });
-
-    s.send(
-      LandingMessage.PickedCompletion({ text: "!craft bandage" }),
-    ).expectExact(AskBot);
-    expect(s.model).toMatchObject({ draft: "", completing: false });
-    s.resolve(AskBot, Option.some("1 fabric"));
+    s.send(LandingMessage.TurnedDial({ index: 99 })).expectNone();
+    expect(s.model.command).toBe("buy");
   }),
 );
 
 it.effect("each copy restarts the timer of the Copied label", () =>
   Effect.gen(function* () {
     const s = yield* landing;
-    s.resolve(RestDial, undefined).resolve(AskBot, Option.none());
+    s.resolve(ReadAnswer, false);
 
     const copy = (text: string) =>
       s
@@ -122,7 +84,7 @@ it.effect("each copy restarts the timer of the Copied label", () =>
 it.effect("a failed copy says so", () =>
   Effect.gen(function* () {
     const s = yield* landing;
-    s.resolve(RestDial, undefined).resolve(AskBot, Option.none());
+    s.resolve(ReadAnswer, false);
 
     s.send(LandingMessage.ClickedCopyCommand({ text: "!active" }))
       .resolve(CopyCommand, false)

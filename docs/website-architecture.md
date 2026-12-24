@@ -13,9 +13,6 @@ The callback dispatches `enroll.` states to session-bound public completion. Oth
 - `enrollmentStatus(session)` derives from `TwitchEnrollment.status`.
 - `completeOperatorOAuth({ state, code })` derives from `TwitchAccount.completeOAuth` with `operator` omitted. Bot computes the operator secret digest internally.
 
-- `answerChat(question)` runs one read-only command for the home page's chat, with no Tenant or stored receipt.
-- `suggestNames(lookup)` returns names that finish a command, from the source Discord autocomplete uses.
-
 Bot schema-decodes every RPC input and resolves its existing account or enrollment client per invocation. Durable Object references remain deferred until the invocation's runtime context exists. The service binding authorizes Website as a caller; account policy still validates sessions, nonces, replay, grants, capacity, and readiness.
 
 `@arctools/bot-contracts` owns the shared Effect RPC signatures and origin policy. Neither application imports the other's source, including through Website's ambient environment declaration. Website lazily loads `cloudflare:workers` inside its binding accessor and uses `makeRpcStub<BotOperations>` from `@alchemy.run/cloudflare/Bridge` to call the binding directly as Effects. The stub decodes RPC envelopes and revives `AccountError` for the existing HTTP policy. There is no Promise client or per-method wrapper. Missing runtime bindings produce private 503 responses.
@@ -31,8 +28,6 @@ The `Connection` component checks status with a Command issued from `init`. Comm
 Effect UI ships inside `effect`, so the framework, its Vite plugin, and its test modules share the workspace's Effect version. `HtmlServerVite` generates the server handler and prerenders the public paths. Website uses `Cloudflare.Website.EffectUI` with no custom Worker entry. The stack sets `htmlHandling` to `none` in development, where `index.html` is the empty template and `/` must reach the Worker. The Vite configuration disables `preTransformRequests` because Alchemy renders the template before Vite's dependency optimizer has loaded its cache.
 
 The enrollment endpoints are `HttpRouter` routes beside the page routes and return complete responses before any page renders. They are browser workflow adapters, not a general JSON API. Explicit guards reject HEAD before any enrollment action, and page paths reject methods other than GET and HEAD with 405.
-
-`GET /chat/answer` and `GET /chat/names` let visitors try the bot on the home page. They need no session, reject other sites and methods, and return 429 once a visitor exceeds the `CHAT_LIMIT` rate limit of 60 requests a minute. Cloudflare counts that limit per location, so it is a brake and not an exact quota.
 
 Run `bun run --cwd apps/website build` followed by `bun run --cwd apps/website verify:build` to verify the generated documents and browser assets. Story, Scene, server-route, and account-domain tests cover different boundaries.
 

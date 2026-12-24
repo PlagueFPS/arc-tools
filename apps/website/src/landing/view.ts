@@ -18,7 +18,7 @@ const Hero = (h: Builder) =>
           "mx-auto mt-5 max-w-[62ch] text-[17px] leading-[1.55] text-balance text-muted-foreground tablet:text-xl tablet:leading-[1.5]",
         )
         .children(
-          "ARCToolsBot answers ARC Raiders questions in your Twitch chat and Discord server: drops, trader prices, crafting, recycling and live events. Turn the dial or type a command to try it.",
+          "ARCToolsBot answers ARC Raiders questions in your Twitch chat and Discord server: drops, trader prices, crafting, recycling and live events. Turn the dial to see one answered.",
         ),
       h.div
         .class(

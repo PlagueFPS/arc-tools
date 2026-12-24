@@ -1,9 +1,7 @@
 import { Effect, HashMap, Layer, Option } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
-import { chatAnswerPath, chatNamesPath } from "../routes.js";
-import { botClient, canonicalWebsiteOrigin, chatAllowance } from "./bot.js";
-import { chatHttp } from "./chat.js";
+import { botClient, canonicalWebsiteOrigin } from "./bot.js";
 import { enrollmentHead, websiteHttp } from "./enrollment.js";
 
 const http = websiteHttp(botClient, canonicalWebsiteOrigin);
@@ -54,25 +52,6 @@ export const EnrollmentRoutes = Layer.mergeAll(
   enrollmentRoute("/oauth/twitch/enroll/status"),
   enrollmentRoute("/oauth/twitch/enroll/leave"),
   enrollmentRoute("/oauth/twitch/callback"),
-);
-
-const chat = chatHttp(botClient, chatAllowance);
-
-const chatRoute = (
-  path: HttpRouter.PathInput,
-  respond: (request: Request) => Effect.Effect<Response>,
-) =>
-  HttpRouter.add("*", path, (request) =>
-    HttpServerRequest.toWeb(request).pipe(
-      Effect.flatMap(respond),
-      Effect.map((response) => HttpServerResponse.raw(response)),
-    ),
-  );
-
-/** What the home page's chat asks. */
-export const ChatRoutes = Layer.mergeAll(
-  chatRoute(chatAnswerPath, chat.answer),
-  chatRoute(chatNamesPath, chat.names),
 );
 
 const pageMethodNotAllowed = HttpServerResponse.empty({

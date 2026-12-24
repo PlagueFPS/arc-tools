@@ -7,11 +7,7 @@ import { document } from "virtual:effect/ui/document";
 
 import { App } from "./App";
 import { AppRoute } from "./routes";
-import {
-  ChatRoutes,
-  EnrollmentRoutes,
-  PageMethodRoutes,
-} from "./server/routes";
+import { EnrollmentRoutes, PageMethodRoutes } from "./server/routes";
 import { themeHead } from "./theme/theme";
 
 const Pages = layerHttp(App, {
@@ -25,12 +21,7 @@ const Pages = layerHttp(App, {
   Layer.provide([FetchHttpClient.layer, KeyValueStore.layerMemory]),
 );
 
-export default Layer.mergeAll(
-  Pages,
-  PageMethodRoutes,
-  EnrollmentRoutes,
-  ChatRoutes,
-);
+export default Layer.mergeAll(Pages, PageMethodRoutes, EnrollmentRoutes);
 
 /** Both pages render the same HTML for every visitor. */
 export const prerender = [AppRoute.Home.href(), AppRoute.Connect.href()];

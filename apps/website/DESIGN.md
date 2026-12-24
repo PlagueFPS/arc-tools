@@ -26,14 +26,14 @@ Archivo, one variable family. The `sign` and `sign-sm` utilities use its width a
 
 `view/horizon.ts` draws it and `src/styles.css` places everything from its radius, `--r`. The bands always add up to `--rim` of that radius.
 
-- On the home page it is a dial. Its stops are a kit RadioGroup and `landing/turnDial.ts` adds dragging. The chat sits under it: a stop posts its command there, and the bot answers.
+- On the home page it is a dial. Its stops are a kit RadioGroup and `landing/turnDial.ts` adds dragging. The chat sits under it: a stop plays its command there with a saved answer.
 - On the connection page the bands are the status: lit when chat is ready, faded when it is not, pulsing while a request runs.
 - On the 404 page they are faded.
 
 ## The chat
 
-`landing/chatPanel.ts` shows the bot working before anyone adds it, so its answers are always the real ones. When the bot cannot be reached it says so. Turning the dial replaces the dial's last message; what a visitor sends stays. The panel keeps its height so an answer never moves the page.
+`landing/chatPanel.ts` mimics a stream chat with saved answers, one per command. It plays each command once, turning the dial as it goes, and waits while it is off screen, hovered or focused. Picking a command stops it for good, and it never plays under reduced motion. There is nothing to type into. The panel keeps its height so a message never moves the page.
 
 ## Motion
 
-Motion answers an action or reports a state. The bands rising on load are the one exception. Interface transitions stay under 300ms, exits are faster than entrances, and `ease-out` and `ease-in-out` are the custom curves in `src/styles.css`. The dial takes 520ms because it travels far. Reduced motion turns all of it off.
+Motion answers an action or reports a state. The bands rising on load and the example chat playing through are the exceptions. Interface transitions stay under 300ms, exits are faster than entrances, and `ease-out` and `ease-in-out` are the custom curves in `src/styles.css`. The dial takes 520ms because it travels far. Reduced motion turns all of it off.
