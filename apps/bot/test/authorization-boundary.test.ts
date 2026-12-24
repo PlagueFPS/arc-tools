@@ -218,7 +218,6 @@ test(
 
     if (!old) throw new Error("missing fixture subscription");
     const b = yield* f.construct("secret-B");
-    yield* f.grants(b.service);
     expect((yield* b.service.setup("operator")).status.setup).toBe("ready");
     const generation = f.snapshot().authGeneration;
     f.control.remote.set(old.id, { ...old, status: "authorization_revoked" });

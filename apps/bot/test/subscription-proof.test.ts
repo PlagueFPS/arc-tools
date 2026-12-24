@@ -36,7 +36,6 @@ test(
     f.control.loseB = true;
     yield* b.service.setup("operator").pipe(Effect.exit);
     const c = yield* f.construct("secret-C");
-    yield* f.grants(c.service);
     const conflict = yield* c.service.setup("operator");
 
     const afterConflict = {
@@ -77,14 +76,13 @@ test(
 );
 
 test(
-  "completing rotated grants cannot make retained enabled A ready or dispatchable",
+  "kept grants cannot make the retained subscription for the old secret ready or dispatchable",
   Effect.gen(function* () {
     const f = yield* fixture();
     const a = yield* f.construct("secret-A");
     yield* f.grants(a.service);
     yield* a.service.setup("operator");
     const b = yield* f.construct("secret-B");
-    yield* f.grants(b.service);
     const status = yield* b.service.status;
     const outcome = yield* f.send(b.service, "after-grants");
     expect({
@@ -95,7 +93,7 @@ test(
         f.control.secrets.get(id),
       ),
     }).toEqual({
-      setup: "pending",
+      setup: "repair-required",
       outcome: "rejected",
       sends: 0,
       remote: ["secret-A"],
@@ -181,7 +179,6 @@ test(
     f.control.loseB = true;
     yield* b.service.setup("operator");
     const c = yield* f.construct("secret-C");
-    yield* f.grants(c.service);
     f.control.conflictOnly = true;
     yield* c.service.setup("operator");
     const recovered = yield* f.construct("secret-C");
@@ -221,10 +218,8 @@ test(
 
     yield* Effect.promise(() => gate.entered.promise);
     expect(f.snapshot().subscriptions).toEqual({});
-    const c = yield* f.construct("secret-C");
-    yield* f.grants(c.service);
+    yield* f.construct("secret-C");
     const d = yield* f.construct("secret-D");
-    yield* f.grants(d.service);
     f.control.createGate = null;
     gate.release.resolve();
     const stale = yield* Fiber.join(creating);
@@ -268,9 +263,9 @@ for (const change of ["sender", "callback", "binding", "ingress"]) {
         { ...overrides, revision: `rotated-${change}` },
       );
 
-      yield* f.grants(b.service);
+      if (change === "sender") yield* f.grants(b.service);
       expect((yield* b.service.status).setup).toBe(
-        change === "ingress" ? "ingress-required" : "pending",
+        change === "ingress" ? "ingress-required" : "repair-required",
       );
       expect(yield* f.send(b.service, `rotated-${change}`)).toEqual({
         kind: "rejected",
@@ -406,7 +401,6 @@ test(
     yield* f.grants(a.service);
     yield* a.service.setup("operator");
     const b = yield* f.construct("secret-B");
-    yield* f.grants(b.service);
     const gate = responseGate();
     f.control.deleteGate = gate;
     const repairing = yield* b.service.setup("operator").pipe(Effect.forkChild);
@@ -726,7 +720,6 @@ test(
     f.control.loseB = true;
     yield* b.service.setup("operator");
     const c = yield* f.construct("secret-C");
-    yield* f.grants(c.service);
     expect((yield* c.service.setup("operator")).status.setup).toBe("pending");
     const gate = responseGate();
     f.control.createGate = gate;

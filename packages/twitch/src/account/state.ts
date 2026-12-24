@@ -155,6 +155,10 @@ export const Lifecycle = Schema.Union([
 
 export const AccountState = Schema.Struct({
   revision: Schema.String,
+  /** The Twitch application the grants belong to. Null in records from before this field. */
+  clientId: Schema.NullOr(Schema.String).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+  ),
   lifecycleVersion: Schema.Int.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(0)),
   ),
@@ -400,6 +404,7 @@ export type ChannelDispatchState = SendAttemptState &
 
 export const emptyState = (revision: string): AccountState => ({
   revision,
+  clientId: null,
   lifecycleVersion: 0,
   authGeneration: 0,
   publicRevocationGeneration: 0,
