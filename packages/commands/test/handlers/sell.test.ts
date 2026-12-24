@@ -6,6 +6,7 @@ import { makeFixture } from "@arctools/arc-data/testing";
 import { Effect, Layer } from "effect";
 
 import { sellHandler } from "../../src/handlers/sell.js";
+import { item } from "../fixtures.js";
 import { runWithMock } from "../utils.js";
 
 const run = runWithMock(sellHandler);
@@ -75,6 +76,17 @@ describe("sellHandler", () => {
       })("sensors");
 
       expect(result).toBe("Sensors can be sold for 25 coins each");
+    }),
+  );
+
+  test(
+    "says an item without a value cannot be sold",
+    Effect.gen(function* () {
+      const result = yield* run({
+        items: [item({ id: "abyss-outfit", name: "Abyss", value: null })],
+      })("abyss outfit");
+
+      expect(result).toBe("Abyss cannot be sold.");
     }),
   );
 });

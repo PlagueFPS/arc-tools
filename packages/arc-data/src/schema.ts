@@ -54,7 +54,8 @@ export class Item extends Schema.Class<Item, { readonly brand: unique symbol }>(
 )({
   id: Schema.String,
   name: Schema.String,
-  value: Schema.Finite,
+  /** Absent for items that cannot be sold, such as outfits. */
+  value: Schema.OptionFromOptionalNullOr(Schema.Finite),
   workbench: Schema.OptionFromOptionalNullOr(Schema.String),
   loot_area: Schema.OptionFromOptionalNullOr(Schema.String),
   components: Schema.OptionFromOptionalNullOr(Schema.Array(ComponentSchema)),
