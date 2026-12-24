@@ -762,6 +762,103 @@ run(
 );
 
 run(
+  "a rotated secret keeps every grant and rebuilds the subscriptions without an operator",
+  Effect.fnUntraced(function* (h) {
+    const input = yield* enroll(h);
+    const waiting = yield* intent();
+    yield* h.enrollment.begin(waiting);
+    yield* ready(h);
+    const before = h.snapshot();
+    const revised = yield* h.construct("rotated", "rotated-binding");
+    expect(h.snapshot()).toMatchObject({
+      grants: before.grants,
+      sender: before.sender,
+      channels: before.channels,
+      session: null,
+    });
+    expect(
+      (yield* revised.service.dispatch(h.send("too-early", "400"))).kind,
+    ).toBe("rejected");
+
+    h.time(h.now() + 1);
+    yield* revised.credentialAlarm;
+    expect((yield* revised.service.status).setup).toBe("ready");
+    expect(yield* revised.enrollment.status(input.session)).toEqual({
+      kind: "ready",
+      login: "public_channel",
+    });
+    expect(yield* revised.enrollment.status(waiting.session)).toEqual({
+      kind: "failed",
+      reason: "authorization-required",
+    });
+    expect(
+      Arr.map(
+        h.control.remote,
+        (record) => h.control.remoteBindings[record.id],
+      ),
+    ).toEqual(["rotated-binding", "rotated-binding", "rotated-binding"]);
+    expect((yield* revised.service.dispatch(h.send("after", "400"))).kind).toBe(
+      "sent",
+    );
+    expect(
+      (yield* revised.service.setup("operator-digest")).authorizations,
+    ).toEqual([]);
+  }),
+);
+
+run(
+  "a configuration that drops a channel or changes the sender keeps only what still applies",
+  Effect.fnUntraced(function* (h) {
+    const before = h.snapshot();
+    const creates = h.control.creates;
+
+    const revised = yield* h.construct("fewer-channels", undefined, {
+      ...config,
+      channelLogins: ["fixture_channel"],
+    });
+
+    expect(Arr.map(h.snapshot().channels, (channel) => channel.login)).toEqual([
+      "fixture_channel",
+    ]);
+    expect(h.snapshot().grants).toEqual(before.grants);
+    h.time(h.now() + 1);
+    yield* revised.credentialAlarm;
+    expect(h.control.creates).toBe(creates);
+    expect((yield* revised.service.dispatch(h.send("kept"))).kind).toBe("sent");
+
+    const other = yield* h.construct("other-sender", undefined, {
+      ...config,
+      senderLogin: "fixture_other",
+    });
+
+    expect((yield* other.service.status).sender).toBeNull();
+    expect((yield* other.service.dispatch(h.send("no-sender"))).kind).toBe(
+      "rejected",
+    );
+  }),
+);
+
+run(
+  "accounts stored before the client ID was recorded learn it, and stay strict if the configuration changed too",
+  Effect.fnUntraced(function* (h) {
+    const forget = h.store.shared((state) => {
+      state.clientId = null;
+    });
+
+    const { grants } = h.snapshot();
+    yield* forget;
+    yield* h.construct();
+    expect(h.snapshot()).toMatchObject({
+      clientId: config.twitchClientId,
+      grants,
+    });
+    yield* forget;
+    yield* h.construct("changed");
+    expect(h.snapshot().grants).toEqual({});
+  }),
+);
+
+run(
   "a configuration revision preserves left replay through its original expiry",
   Effect.fnUntraced(function* (h) {
     const input = yield* enroll(h);

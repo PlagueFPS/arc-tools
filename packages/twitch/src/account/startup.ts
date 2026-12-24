@@ -2,48 +2,100 @@ import { Clock, Effect, Array as Arr, Record as Rec } from "effect";
 
 import { InstallationId } from "../contracts.js";
 import { granted } from "./channels.js";
-import { broadcasterScopes } from "./config.js";
+import { broadcasterScopes, senderScopes } from "./config.js";
 import type { AccountContext } from "./context.js";
-import { desiredChannels, isAuthorizationLoss, policy } from "./state.js";
+import {
+  type AccountState,
+  desiredChannels,
+  isAuthorizationLoss,
+  policy,
+} from "./state.js";
 
 /**
- * Brings stored state up to date before the account serves requests: a changed
- * configuration drops its credentials and grants, and older records gain the
- * channel lifecycle.
+ * Applies a changed configuration. Twitch ties a grant to the application that
+ * asked for it, so grants survive every change except a new client ID. What the
+ * old configuration started is dropped, and channels whose subscription no
+ * longer matches are recovered.
  */
-export const prepareState = Effect.fnUntraced(function* ({
-  config,
-  store,
-  rules,
-}: AccountContext) {
+const applyConfiguration = (
+  { config, rules }: AccountContext,
+  state: AccountState,
+  now: number,
+) => {
+  const { identity } = config;
+  const sameClient = state.clientId === identity.twitchClientId;
+
+  state.revision = config.revision;
+  state.clientId = identity.twitchClientId;
+  state.authGeneration += 1;
+  state.oauth = [];
+  state.repair = { kind: "idle" };
+  state.session = null;
+  state.setupLease = null;
+  state.tokenLease = null;
+  state.tokenRetryAt = 0;
+  state.credentialFailures = 0;
+  state.nextCredentialCheck = null;
+  state.enrollments = Arr.map(state.enrollments, (entry) => {
+    if (entry.phase.kind === "left") return entry;
+
+    return sameClient && entry.phase.kind === "member"
+      ? { ...entry, revision: config.revision }
+      : {
+          ...entry,
+          phase: { kind: "failed", reason: "authorization-required" },
+        };
+  });
+
+  if (!sameClient) {
+    state.sender = null;
+    state.channels = [];
+    state.grants = {};
+
+    return;
+  }
+
+  if (state.sender?.login !== identity.senderLogin) state.sender = null;
+  state.channels = Arr.filter(state.channels, (channel) =>
+    identity.channelLogins.includes(channel.login),
+  );
+
+  if (!state.sender || !granted(state, state.sender.id, senderScopes)) return;
+
+  for (const { id } of desiredChannels(state, identity.senderKind)) {
+    const life = state.lifecycle[id];
+    const { kind } = rules.decideChannel(state, id);
+
+    if (
+      life?.kind === "installed" &&
+      granted(state, id, broadcasterScopes) &&
+      (kind === "pending" || kind === "repair-required")
+    )
+      state.lifecycle[id] = { ...life, recovery: { due: now + 1, stage: 0 } };
+  }
+};
+
+/**
+ * Brings stored state up to date before the account serves requests: applies a
+ * changed configuration, and gives older records the channel lifecycle.
+ */
+export const prepareState = Effect.fnUntraced(function* (
+  context: AccountContext,
+) {
+  const { config, store, rules } = context;
   const { current, revokeSubscription } = rules;
 
-  if (!(yield* store.shared(current)))
+  const applied = yield* store.shared(
+    (state) => current(state) && state.clientId !== null,
+  );
+
+  if (!applied) {
+    const now = yield* Clock.currentTimeMillis;
     yield* store.update((state) => {
-      if (!current(state)) {
-        state.revision = config.revision;
-        state.authGeneration += 1;
-        state.sender = null;
-        state.channels = [];
-        state.grants = {};
-        state.oauth = [];
-        state.enrollments = Arr.map(state.enrollments, (entry) =>
-          entry.phase.kind === "left"
-            ? entry
-            : {
-                ...entry,
-                phase: { kind: "failed", reason: "authorization-required" },
-              },
-        );
-        state.repair = { kind: "idle" };
-        state.session = null;
-        state.setupLease = null;
-        state.tokenLease = null;
-        state.tokenRetryAt = 0;
-        state.credentialFailures = 0;
-        state.nextCredentialCheck = null;
-      }
+      if (!current(state)) applyConfiguration(context, state, now);
+      else state.clientId = config.identity.twitchClientId;
     });
+  }
 
   const startedMigrationAt = yield* Clock.currentTimeMillis;
 

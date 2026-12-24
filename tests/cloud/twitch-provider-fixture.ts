@@ -310,7 +310,7 @@ export const makeProviderFixture = (
             body: {
               access_token: yield* Schema.encodeEffect(
                 Schema.fromJsonString(Schema.Unknown),
-              )(grant).pipe(Effect.orDie),
+              )({ ...grant, canary: "CANARY-USER-ACCESS" }).pipe(Effect.orDie),
               refresh_token: "CANARY-USER-REFRESH",
               token_type: "bearer",
               expires_in: 3600,

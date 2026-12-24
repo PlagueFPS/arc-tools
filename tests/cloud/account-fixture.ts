@@ -379,7 +379,7 @@ export class AccountFixtureObject extends Cloudflare.DurableObject<AccountFixtur
             status: yield* run(account.status()),
             onboardingRetained:
               serialized.includes("CANARY-USER-REFRESH") ||
-              serialized.includes("clientId"),
+              serialized.includes("CANARY-USER-ACCESS"),
             alarm: yield* state.storage.getAlarm(),
           };
         }),

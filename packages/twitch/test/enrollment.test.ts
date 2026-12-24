@@ -176,7 +176,7 @@ test(
 
 for (const senderKind of ["personal", "synthetic"] as const) {
   test(
-    `bot public membership stays dormant after a ${senderKind} transition and can be reauthorized in bot`,
+    `bot public membership stays dormant after a ${senderKind} transition and returns with its grant in bot`,
     Effect.gen(function* () {
       const source = yield* harness(bot);
       yield* Effect.gen(function* () {
@@ -238,12 +238,12 @@ for (const senderKind of ["personal", "synthetic"] as const) {
         expect(snapshot(returned).publicMembers).toEqual(
           snapshot(source).publicMembers,
         );
-        expect(returned.control.creates).toBe(h.control.creates + 2);
+        expect(returned.control.creates).toBe(h.control.creates + 3);
         expect(
           (yield* restored.service.dispatch(
             returned.send("before-reauth", "400"),
           )).kind,
-        ).toBe("rejected");
+        ).toBe("sent");
         const input = yield* enrollmentInput();
         yield* restored.enrollment.begin(input);
         publicGrant(returned);
@@ -251,13 +251,13 @@ for (const senderKind of ["personal", "synthetic"] as const) {
           ...input,
           outcome: { kind: "accepted", code: "reauthorize" },
         });
-        returned.time(initial + 1);
+        returned.time(initial + policy.channelMs);
         yield* restored.credentialAlarm;
         expect(yield* restored.enrollment.status(input.session)).toEqual({
           kind: "ready",
           login: "public_channel",
         });
-        expect(returned.control.creates).toBe(h.control.creates + 3);
+        expect(returned.control.creates).toBe(h.control.creates + 4);
         expect(
           (yield* restored.service.dispatch(
             returned.send("after-reauth", "400"),
@@ -591,7 +591,7 @@ test(
 );
 
 test(
-  "current keyed membership survives reconstruction and revision while previous sessions require reauthorization",
+  "membership survives reconstruction and revision, and only a new Twitch application requires reauthorization",
   Effect.gen(function* () {
     const h = yield* harness(bot);
     yield* Effect.gen(function* () {
@@ -606,7 +606,21 @@ test(
         ...installed,
         nextCredentialCheck: initial + 1,
       });
-      const revised = yield* h.construct("new-configuration");
+      const updated = yield* h.construct("new-configuration");
+      expect(snapshot(h).publicMembers).toEqual(installed.publicMembers);
+      expect(snapshot(h).grants).toEqual(installed.grants);
+      expect(yield* updated.enrollment.status(input.session)).toEqual({
+        kind: "recovering",
+        login: "public_channel",
+      });
+      h.control.grantClient = "new-application";
+      h.control.appClient = "new-application";
+
+      const revised = yield* h.construct("new-application", undefined, {
+        ...bot,
+        twitchClientId: "new-application",
+      });
+
       expect(snapshot(h).publicMembers.length).toBe(1);
       expect(snapshot(h).grants).toEqual({});
       expect(yield* revised.enrollment.status(input.session)).toEqual({
