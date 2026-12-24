@@ -1,7 +1,7 @@
 import { describe, expect } from "bun:test";
 
 import * as Test from "@alchemy.run/test/Bun";
-import { Effect, Exit, Layer, Schema } from "effect";
+import { Array as Arr, Effect, Exit, Layer, Option, Schema } from "effect";
 
 import {
   ArcsAPIResponse,
@@ -124,6 +124,23 @@ describe("ItemAPIResponse", () => {
       );
 
       expect(Exit.isSuccess(result)).toBeTrue();
+    }),
+  );
+
+  test(
+    "decodes an item that cannot be sold as having no value",
+    Effect.gen(function* () {
+      const result = yield* Schema.decodeEffect(ItemAPIResponse)({
+        data: [
+          { id: "sold", name: "Sold", value: 5 },
+          { id: "outfit", name: "Outfit", value: null },
+        ],
+      });
+
+      expect(Arr.map(result.data, (item) => item.value)).toEqual([
+        Option.some(5),
+        Option.none(),
+      ]);
     }),
   );
 });

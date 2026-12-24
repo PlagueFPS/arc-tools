@@ -91,6 +91,66 @@ const run = <E>(name: string, body: (h: Harness) => Effect.Effect<void, E>) =>
   );
 
 run(
+  "a webhook for a working subscription does not wait for a reply being sent",
+  Effect.fnUntraced(function* (h) {
+    h.control.sendGate = yield* Deferred.make<void>();
+    h.control.sendStarted = yield* Deferred.make<void>();
+
+    const sending = yield* h.account
+      .dispatch(h.send("slow-reply"))
+      .pipe(Effect.forkChild);
+
+    yield* Deferred.await(h.control.sendStarted);
+    expect(yield* observe(h, "200")).toMatchObject({ kind: "ready" });
+
+    const removing = yield* observe(h, "200", "authorization_revoked").pipe(
+      Effect.forkChild,
+    );
+
+    yield* Effect.yieldNow;
+    expect(h.snapshot().lifecycle["200"]?.kind).toBe("installed");
+    yield* Deferred.succeed(h.control.sendGate, undefined);
+    expect((yield* Fiber.join(sending)).kind).toBe("sent");
+    yield* Fiber.join(removing);
+    expect(h.snapshot().lifecycle["200"]?.kind).toBe("removed");
+  }),
+);
+
+run(
+  "a webhook for a channel or sender the account does not serve is unknown",
+  Effect.fnUntraced(function* (h) {
+    const record = h.snapshot().subscriptions["200"];
+
+    if (!record) return yield* Effect.die("Missing exact subscription");
+    const input = { ...record, broadcasterId: BroadcasterId.make("200") };
+    const before = h.snapshot();
+
+    for (const other of [
+      { ...input, broadcasterId: BroadcasterId.make("999") },
+      { ...input, senderId: "999" },
+    ])
+      expect(yield* h.account.observeSubscription(other)).toEqual({
+        kind: "unknown",
+      });
+
+    expect(
+      yield* h.account.observeSubscription({ ...input, binding: "old" }),
+    ).toEqual({ kind: "observed" });
+    expect(h.snapshot()).toEqual(before);
+  }),
+);
+
+run(
+  "a webhook reaching an outdated configuration fails instead of being dropped",
+  Effect.fnUntraced(function* (h) {
+    yield* h.construct("revision-two");
+    expect(yield* observe(h, "200").pipe(Effect.flip)).toMatchObject({
+      code: "stale",
+    });
+  }),
+);
+
+run(
   "a recovery alarm defers to operator setup without invalidating its subscription listing",
   Effect.fnUntraced(function* (h) {
     yield* observe(h, "200", "chat_user_banned");
@@ -169,7 +229,7 @@ run(
       recovery: { stage: 1, due: h.now() + 60_000 },
     });
     expect(h.snapshot().grants).toEqual(grants);
-    expect(yield* observe(h)).toBeNull();
+    expect(yield* observe(h)).toEqual({ kind: "observed" });
     expect((yield* h.account.dispatch(old)).kind).toBe("rejected");
     expect(yield* h.enrollment.status(input.session)).toEqual({
       kind: "recovering",
@@ -737,5 +797,87 @@ run(
     expect(
       (yield* revised.enrollment.leave(input.session).pipe(Effect.flip)).code,
     ).toBe("state");
+  }),
+);
+
+const sweep = Effect.fnUntraced(function* (h: Harness) {
+  h.time(h.snapshot().sweepAt ?? 0);
+  yield* h.alarm;
+});
+
+for (const loss of ["disabled", "dropped"] as const)
+  run(
+    `the sweep replaces a subscription that Twitch ${loss} without a notice and keeps the other channels`,
+    Effect.fnUntraced(function* (h) {
+      yield* enroll(h);
+      yield* enroll(h, "500", "second_channel");
+      yield* ready(h);
+      const before = h.snapshot().subscriptions;
+      const lost = before["400"]?.id;
+      const removes = h.control.removes;
+
+      h.control.remote = Arr.flatMap(h.control.remote, (record) => {
+        if (record.id !== lost) return [record];
+
+        return loss === "dropped"
+          ? []
+          : [{ ...record, status: "notification_failures_exceeded" }];
+      });
+
+      yield* sweep(h);
+      expect(h.snapshot().lifecycle["400"]).toMatchObject({
+        kind: "installed",
+        recovery: { stage: 1 },
+      });
+      expect(h.snapshot().lifecycle["500"]).toMatchObject({ recovery: null });
+
+      h.time(h.now() + 60_000);
+      yield* h.alarm;
+      const after = h.snapshot().subscriptions;
+      expect(after["400"]?.id).not.toBe(lost);
+      expect(after["400"]?.status).toBe("enabled");
+      expect(after["500"]).toEqual(before["500"]);
+      expect(h.snapshot().lifecycle["400"]).toMatchObject({ recovery: null });
+      expect(h.control.removes).toBe(removes + 1);
+      expect((yield* h.account.dispatch(h.send("again", "400"))).kind).toBe(
+        "sent",
+      );
+    }),
+  );
+
+run(
+  "the sweep removes a channel whose owner revoked authorization without a notice",
+  Effect.fnUntraced(function* (h) {
+    const input = yield* enroll(h);
+    yield* ready(h);
+    h.control.remote = Arr.map(h.control.remote, (record) =>
+      record.condition.broadcaster_user_id === "400"
+        ? { ...record, status: "authorization_revoked" }
+        : record,
+    );
+    yield* sweep(h);
+    expect(h.snapshot().lifecycle["400"]?.kind).toBe("removed");
+    expect(yield* h.enrollment.status(input.session)).toEqual({
+      kind: "left",
+      login: "public_channel",
+    });
+  }),
+);
+
+run(
+  "a sweep whose listing was overtaken by another change recovers nothing",
+  Effect.fnUntraced(function* (h) {
+    yield* enroll(h);
+    yield* ready(h);
+    h.control.listStarted = yield* Deferred.make<void>();
+    h.control.listGate = yield* Deferred.make<void>();
+    h.control.remote = [];
+    h.time(h.snapshot().sweepAt ?? 0);
+    const alarm = yield* h.alarm.pipe(Effect.forkChild);
+    yield* Deferred.await(h.control.listStarted);
+    yield* observe(h, "200", "chat_user_banned");
+    yield* Deferred.succeed(h.control.listGate, undefined);
+    yield* Fiber.join(alarm);
+    expect(h.snapshot().lifecycle["400"]).toMatchObject({ recovery: null });
   }),
 );

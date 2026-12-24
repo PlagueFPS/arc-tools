@@ -61,6 +61,17 @@ describe("lootHandler", () => {
   );
 
   test(
+    "finds an arc by part of a name with several words",
+    Effect.gen(function* () {
+      const result = yield* run({
+        arcs: [arc({ id: "three-word-arc", name: "Three Word Arc" })],
+      })("Three  Word");
+
+      expect(result).toStartWith("Three Word Arcs drop");
+    }),
+  );
+
+  test(
     "returns loot data not found when loot field missing",
     Effect.gen(function* () {
       const result = yield* run({

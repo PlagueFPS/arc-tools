@@ -84,14 +84,14 @@ Per-key Effect semaphores coalesce requests in the live object. Independent keys
 
 The production constants are in `source.ts`.
 
-- Metadata is fresh while its age is less than 86,400,000 milliseconds. Expiry triggers a source fetch on demand.
+- Metadata is fresh while its age is less than 86,400,000 milliseconds. Expiry triggers a source fetch on demand. A lookup that matched nothing is fresh for only 3,600,000 milliseconds, so a newly released item is found soon.
 - Metadata fallback is valid through exactly 604,800,000 milliseconds after successful validation. It fails at that age plus one millisecond.
 - Failed refreshes persist a 60,000 millisecond cooldown. A failure changes neither the value nor its successful timestamp. Cooldown does not extend fallback validity.
 - Schedules are fresh for less than 60,000 milliseconds. Expired schedules have no fallback.
 - Source requests time out after 1,800 milliseconds. The stream reader rejects a body over 1 MiB before parsing it.
 - Admission allows 128 entries, 96 KiB per encoded value, and 4 MiB of encoded value bytes in total. Keys are limited to 2,048 UTF-8 bytes. Query text is limited to 256 characters per field and `limit` to integers from 1 through 100. Row metadata is bounded by the entry count.
 
-Keys have the form `v1:json:/items?id=sensors&includeComponents=true`. They include the endpoint, sorted query, every requested response flag, limit, and encoding/schema version. Explicit false and omitted flags remain distinct. New queries cannot evict usable metadata fallback to make space. Fully expired entries are reclaimed on demand. An oversized source value leaves the original fallback intact.
+Keys have the form `v1:json:/items?id=sensors&includeComponents=true`. They include the endpoint, sorted query, every requested response flag, limit, and encoding/schema version. Explicit false and omitted flags remain distinct. When the cache is full, a new query evicts other item and ARC lookups: failed and empty ones first, then the one refreshed longest ago. Catalogs, traders, the event schedule and lookups that are still refreshing are never evicted. Fully expired entries are reclaimed on demand. An oversized source value leaves the original fallback intact. The object keeps the size and age of each entry in memory, so a miss does not read every stored body.
 
 Successful source decoding accepts additive fields and strips unconsumed fields before schema encoding. Status, network, timeout, parse, and schema failures preserve the previous entry. Logs include the resource and schema paths rather than raw source bodies. Encoded values pass through the same schema after JSON and RPC reconstruction. Arc loot now uses the optional/null Option codec already used by items. The old codec encoded `None` as an omitted required key and failed its JSON round trip.
 

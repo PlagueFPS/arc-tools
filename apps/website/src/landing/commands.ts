@@ -78,7 +78,7 @@ const isWatchingChat = Effect.sync(() => {
     bounds.bottom > 0 &&
     bounds.top < innerHeight &&
     log.scrollHeight - log.scrollTop - log.clientHeight < 32 &&
-    !demo.matches(":focus-within") &&
+    !demo.matches(":has(:focus-visible)") &&
     !log.matches(":hover")
   );
 });

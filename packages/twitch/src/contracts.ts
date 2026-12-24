@@ -21,7 +21,18 @@ export const ChatSource = Schema.Struct({
 
 export type ChatSource = typeof ChatSource.Type;
 
-export const SubscriptionAdmission = Schema.NullOr(ChatSource);
+/**
+ * What a webhook delivery means for its channel. `unknown` is a channel or
+ * sender this account does not serve, `observed` is one that may not run
+ * commands now, and `ready` carries the source its commands act for.
+ */
+export const SubscriptionAdmission = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("unknown") }),
+  Schema.Struct({ kind: Schema.Literal("observed") }),
+  Schema.Struct({ kind: Schema.Literal("ready"), source: ChatSource }),
+]);
+
+export type SubscriptionAdmission = typeof SubscriptionAdmission.Type;
 
 export const Dispatch = Schema.Struct({
   attemptId: AttemptId.check(Schema.isMaxLength(160)),
@@ -158,7 +169,7 @@ export interface Account {
   readonly status: Effect.Effect<AccountStatus, AccountError>;
   readonly observeSubscription: (
     input: SubscriptionDelivery,
-  ) => Effect.Effect<ChatSource | null, AccountError>;
+  ) => Effect.Effect<SubscriptionAdmission, AccountError>;
 }
 
 export class TwitchAccount extends Context.Service<TwitchAccount, Account>()(

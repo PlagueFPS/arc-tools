@@ -1,17 +1,21 @@
-import { Clock, Effect, Predicate, Schema, Array as Arr } from "effect";
+import { Clock, Effect, Option, Predicate, Schema, Array as Arr } from "effect";
 
 import {
   AccountError,
-  type ChatSource,
+  type SubscriptionAdmission,
   SubscriptionDelivery,
 } from "../contracts.js";
 import { liveSubscription, renameChannel } from "./channels.js";
 import type { AccountContext } from "./context.js";
-import { desiredChannels, isAuthorizationLoss } from "./state.js";
+import {
+  type AccountState,
+  desiredChannels,
+  isAuthorizationLoss,
+} from "./state.js";
 
 /**
- * Applies what a webhook delivery says about its subscription. Returns the chat
- * source when the channel may run commands, or null.
+ * Applies what a webhook delivery says about its subscription, and answers
+ * whether the channel is known and may run commands.
  */
 export const observeSubscriptionOperation = ({
   config,
@@ -29,94 +33,127 @@ export const observeSubscriptionOperation = ({
 
   const { gated } = gates;
 
+  /** The usual delivery: the stored subscription works, and Twitch agrees. */
+  const confirmsStored = (state: AccountState, input: SubscriptionDelivery) => {
+    const record = state.subscriptions[input.broadcasterId];
+
+    return (
+      Predicate.isNotUndefined(record) &&
+      record.id === input.id &&
+      matchesTarget(state, record) &&
+      !state.revoked[record.id] &&
+      liveSubscription(record.status) &&
+      liveSubscription(input.status)
+    );
+  };
+
+  const observe = (
+    state: AccountState,
+    { broadcasterLogin, ...input }: SubscriptionDelivery,
+    now: number,
+  ): SubscriptionAdmission => {
+    if (
+      state.sender?.id !== input.senderId ||
+      !Arr.some(
+        desiredChannels(state, config.identity.senderKind),
+        (channel) => channel.id === input.broadcasterId,
+      )
+    )
+      return { kind: "unknown" };
+
+    if (
+      input.binding !== config.subscriptionBinding ||
+      input.callback !== config.callback
+    )
+      return { kind: "observed" };
+
+    if (Predicate.isNotUndefined(broadcasterLogin))
+      renameChannel(state, input.broadcasterId, broadcasterLogin);
+
+    const authority = state.lifecycle[input.broadcasterId];
+
+    const retained =
+      authority?.kind === "installed" ? authority.negative : null;
+
+    if (isAuthorizationLoss(input.status) && retained?.id === input.id) {
+      removeChannel(state, input.broadcasterId, now);
+
+      return { kind: "observed" };
+    }
+
+    const record = state.subscriptions[input.broadcasterId];
+    const confirmed = record?.id === input.id && matchesTarget(state, record);
+    const retired = state.revoked[input.id];
+
+    if (record && record.id !== input.id && (!retired || retired.until <= now))
+      return { kind: "observed" };
+
+    if (liveSubscription(input.status)) {
+      if (
+        !state.revoked[input.id] &&
+        confirmed &&
+        liveSubscription(record.status)
+      )
+        state.subscriptions[input.broadcasterId] = {
+          ...record,
+          status: record.status === "enabled" ? "enabled" : input.status,
+        };
+
+      const life = state.lifecycle[input.broadcasterId];
+
+      if (
+        confirmed &&
+        decideChannel(state, input.broadcasterId).kind === "ready" &&
+        life?.kind === "installed"
+      ) {
+        state.lifecycle[input.broadcasterId] = { ...life, recovery: null };
+
+        return {
+          kind: "ready",
+          source: { installationId: life.id, subscriptionId: input.id },
+        };
+      }
+
+      return { kind: "observed" };
+    }
+
+    if (confirmed) revokeSubscription(state, input, now);
+
+    return { kind: "observed" };
+  };
+
   return Effect.fn("TwitchAccount.subscription")(function* (
     input: SubscriptionDelivery,
   ) {
-    const { broadcasterLogin, ...valid } = yield* Schema.decodeEffect(
-      SubscriptionDelivery,
-    )(input).pipe(Effect.mapError(() => new AccountError({ code: "input" })));
+    const valid = yield* Schema.decodeEffect(SubscriptionDelivery)(input).pipe(
+      Effect.mapError(() => new AccountError({ code: "input" })),
+    );
 
     const clock = yield* Clock.Clock;
 
-    return yield* gated(
-      valid.broadcasterId,
-      store.update((state): ChatSource | null => {
-        const now = clock.currentTimeMillisUnsafe();
-
-        if (!current(state)) return null;
-
-        if (
-          valid.binding !== config.subscriptionBinding ||
-          valid.callback !== config.callback ||
-          state.sender?.id !== valid.senderId ||
-          !Arr.some(
-            desiredChannels(state, config.identity.senderKind),
-            (channel) => !!(channel.id === valid.broadcasterId),
-          )
-        )
-          return null;
-
-        if (Predicate.isNotUndefined(broadcasterLogin))
-          renameChannel(state, valid.broadcasterId, broadcasterLogin);
-
-        const authority = state.lifecycle[valid.broadcasterId];
-
-        const retained =
-          authority?.kind === "installed" ? authority.negative : null;
-
-        if (isAuthorizationLoss(valid.status) && retained?.id === valid.id) {
-          removeChannel(state, valid.broadcasterId, now);
-
-          return null;
-        }
-
-        const record = state.subscriptions[valid.broadcasterId];
-
-        const confirmed =
-          record?.id === valid.id && matchesTarget(state, record);
-
-        const retired = state.revoked[valid.id];
-
-        if (
-          record &&
-          record.id !== valid.id &&
-          (!retired || retired.until <= now)
-        )
-          return null;
-
-        if (liveSubscription(valid.status)) {
-          if (
-            !state.revoked[valid.id] &&
-            confirmed &&
-            liveSubscription(record.status)
-          )
-            state.subscriptions[valid.broadcasterId] = {
-              ...record,
-              status: record.status === "enabled" ? "enabled" : valid.status,
-            };
-
-          const life = state.lifecycle[valid.broadcasterId];
-
-          if (
-            confirmed &&
-            decideChannel(state, valid.broadcasterId).kind === "ready" &&
-            life?.kind === "installed"
-          ) {
-            state.lifecycle[valid.broadcasterId] = {
-              ...life,
-              recovery: null,
-            };
-
-            return { installationId: life.id, subscriptionId: valid.id };
-          }
-
-          return null;
-        }
-
-        if (confirmed) revokeSubscription(state, valid, now);
-
-        return null;
-      }),
+    // Confirming a stored subscription is one atomic step that cannot disturb
+    // other work on the channel, so it does not wait for a reply being sent.
+    const confirmed = yield* store.update((state) =>
+      confirmsStored(state, valid)
+        ? Option.some(observe(state, valid, clock.currentTimeMillisUnsafe()))
+        : Option.none(),
     );
+
+    if (Option.isSome(confirmed)) return confirmed.value;
+
+    // Anything else may depend on a create or removal that is still running.
+    const admission = yield* gated(
+      valid.broadcasterId,
+      store.update((state) =>
+        current(state)
+          ? Option.some(observe(state, valid, clock.currentTimeMillisUnsafe()))
+          : Option.none(),
+      ),
+    );
+
+    return yield* Option.match(admission, {
+      onNone: () => new AccountError({ code: "stale" }),
+      onSome: (value) => Effect.succeed(value),
+    });
   });
 };

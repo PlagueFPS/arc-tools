@@ -266,10 +266,10 @@ test(
           observation(account.config, "created-1", "enabled"),
         )
         .pipe(
-          Effect.map((source) => {
-            if (!source) throw new Error("Missing source");
+          Effect.map((admission) => {
+            if (admission.kind !== "ready") throw new Error("Missing source");
 
-            return source;
+            return admission.source;
           }),
         ),
     });
@@ -512,10 +512,10 @@ test(
           observation(account.config, "created-1", "enabled"),
         )
         .pipe(
-          Effect.map((source) => {
-            if (!source) throw new Error("Missing source");
+          Effect.map((admission) => {
+            if (admission.kind !== "ready") throw new Error("Missing source");
 
-            return source;
+            return admission.source;
           }),
         ),
     });
@@ -548,11 +548,12 @@ test(
     yield* a.grants(account.service);
     yield* account.service.setup("operator");
 
-    const source = yield* account.service.observeSubscription(
+    const admission = yield* account.service.observeSubscription(
       observation(account.config, "created-1", "enabled"),
     );
 
-    if (!source) return yield* Effect.die("Missing source");
+    if (admission.kind !== "ready") return yield* Effect.die("Missing source");
+    const { source } = admission;
     const f = yield* tenantFixture();
     const entered = yield* Deferred.make<void>();
     const release = yield* Deferred.make<void>();

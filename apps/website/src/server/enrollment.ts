@@ -87,9 +87,36 @@ const requiredSession = Effect.fnUntraced(function* (request: Request) {
   return session.value;
 });
 
+/**
+ * Who is asking, for rate limiting. An IPv6 customer gets a whole /64, so every
+ * address in it counts as one visitor.
+ */
+export const visitorKey = (request: Request) =>
+  Option.fromNullishOr(request.headers.get("cf-connecting-ip")).pipe(
+    Option.map((address) => {
+      if (!address.includes(":")) return address;
+
+      const [head, tail = ""] = Str.split(address, "::");
+      const groups = (part: string) => (part ? Str.split(part, ":") : []);
+      const left = groups(head);
+      const right = groups(tail);
+      const zeros = Arr.makeBy(8 - left.length - right.length, () => "0");
+
+      return Arr.join(
+        Arr.take(
+          [...left, ...(address.includes("::") ? zeros : []), ...right],
+          4,
+        ),
+        ":",
+      );
+    }),
+  );
+
 export const websiteHttp = <R>(
   client: Effect.Effect<BotOperations, WebsiteUnavailable, R>,
   canonicalOrigin?: Effect.Effect<string, WebsiteUnavailable, R>,
+  allowed: (visitor: string) => Effect.Effect<boolean, never, R> = () =>
+    Effect.succeed(true),
 ) => {
   const handlers = {
     leave: Effect.fnUntraced(
@@ -141,6 +168,14 @@ export const websiteHttp = <R>(
     ),
     begin: Effect.fnUntraced(
       function* (request: Request) {
+        const visitor = visitorKey(request);
+
+        if (Option.isSome(visitor) && !(yield* allowed(visitor.value)))
+          return Response.json(
+            { error: "enrollment-rate-limited" },
+            { status: 429, headers: { ...headers, "Retry-After": "60" } },
+          );
+
         if (request.url.length > 4096)
           return yield* new AccountError({ code: "input" });
         const policy = enrollmentCookiePolicy(request);

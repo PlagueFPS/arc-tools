@@ -1,10 +1,10 @@
 import { Effect, HashMap, Layer, Option } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
-import { botClient, canonicalWebsiteOrigin } from "./bot.js";
+import { botClient, canonicalWebsiteOrigin, enrollmentAllowed } from "./bot.js";
 import { enrollmentHead, websiteHttp } from "./enrollment.js";
 
-const http = websiteHttp(botClient, canonicalWebsiteOrigin);
+const http = websiteHttp(botClient, canonicalWebsiteOrigin, enrollmentAllowed);
 
 const handlers = HashMap.make(
   ["/oauth/twitch/enroll", http.begin],

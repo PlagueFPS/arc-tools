@@ -46,6 +46,31 @@ describe("resolveItem", () => {
   );
 
   test(
+    "part of a name with several words is searched as written",
+    Effect.gen(function* () {
+      const result = yield* runWithMock({
+        items: [item({ id: "heavy-gun-parts", name: "Heavy Gun Parts" })],
+      })(" Heavy  gun ", { minimal: true });
+
+      expect(Option.getOrThrow(result).id).toBe("heavy-gun-parts");
+    }),
+  );
+
+  test(
+    "a match without a value does not hide the other matches",
+    Effect.gen(function* () {
+      const result = yield* runWithMock({
+        items: [
+          item({ id: "arc-circuitry", name: "ARC Circuitry", value: 640 }),
+          item({ id: "circuitry-skin", name: "Circuitry Skin", value: null }),
+        ],
+      })("circuitry", { minimal: true });
+
+      expect(Option.getOrThrow(result).id).toBe("arc-circuitry");
+    }),
+  );
+
+  test(
     "both lookups miss returns none",
     Effect.gen(function* () {
       const result = yield* runWithMock({})("nonexistent", { minimal: true });

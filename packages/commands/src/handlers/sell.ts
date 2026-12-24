@@ -18,9 +18,7 @@ export const sellHandler = Effect.fn("Command.sellHandler")(
     }
 
     if (Option.isNone(item.value.value)) {
-      return yield* Effect.succeed(
-        `[Warn] sell value not found for ${item.value.name}`,
-      );
+      return yield* Effect.succeed(`${item.value.name} cannot be sold.`);
     }
 
     return yield* Effect.succeed(

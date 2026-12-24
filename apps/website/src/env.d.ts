@@ -18,6 +18,9 @@ declare global {
   }
 
   namespace Cloudflare {
-    interface Env extends WebsiteEnv {}
+    interface Env extends WebsiteEnv {
+      /** Absent when the pages are served without the deployed stack. */
+      ENROLLMENT_LIMIT?: RateLimit;
+    }
   }
 }

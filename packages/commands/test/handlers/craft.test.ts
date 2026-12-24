@@ -51,6 +51,17 @@ describe("craftHandler", () => {
   );
 
   test(
+    "returns cannot be crafted when a workbench is set but no components are",
+    Effect.gen(function* () {
+      const result = yield* run({
+        items: [item({ workbench: "Basic", components: [] })],
+      })("item");
+
+      expect(result).toBe("Item cannot be crafted.");
+    }),
+  );
+
+  test(
     "formats components on success",
     Effect.gen(function* () {
       const result = yield* run({

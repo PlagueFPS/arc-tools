@@ -6,6 +6,7 @@ import { makeFixture } from "@arctools/arc-data/testing";
 import { Effect, Layer } from "effect";
 
 import { sellHandler } from "../../src/handlers/sell.js";
+import { item } from "../fixtures.js";
 import { runWithMock } from "../utils.js";
 
 const run = runWithMock(sellHandler);
@@ -80,11 +81,6 @@ describe("sellHandler", () => {
 
   for (const [label, data, expected] of [
     [
-      "an item without a sell value",
-      [{ id: "rubber-bands", name: "Rubber Bands", value: null }],
-      "[Warn] sell value not found for Rubber Bands",
-    ],
-    [
       "a gameplay item before a cosmetic",
       [
         {
@@ -112,7 +108,7 @@ describe("sellHandler", () => {
           value: null,
         },
       ],
-      "[Warn] sell value not found for Abyss (Outfit)",
+      "Abyss (Outfit) cannot be sold.",
     ],
   ] as const) {
     test(
@@ -131,4 +127,15 @@ describe("sellHandler", () => {
       }),
     );
   }
+
+  test(
+    "says an item without a value cannot be sold",
+    Effect.gen(function* () {
+      const result = yield* run({
+        items: [item({ id: "abyss-outfit", name: "Abyss", value: null })],
+      })("abyss outfit");
+
+      expect(result).toBe("Abyss cannot be sold.");
+    }),
+  );
 });

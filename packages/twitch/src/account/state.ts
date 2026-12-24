@@ -26,7 +26,11 @@ import type { AccountIdentity } from "./config.js";
 
 const maxChannels = 32;
 
-const maxEnrollmentIntents = 8;
+/**
+ * Sign-ins that can wait at once. Website lets one visitor start five a minute
+ * and each waits ten minutes, so no single visitor can fill these.
+ */
+const maxEnrollmentIntents = 64;
 
 const Identity = Schema.Struct({ login: bounded(25), id: bounded(64) });
 

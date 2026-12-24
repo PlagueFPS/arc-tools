@@ -3,7 +3,7 @@ import { Component, Mount } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 import { type Exchange, commandText } from "./chat";
-import type { Platform } from "./domain";
+import { Platform } from "./domain";
 import type { LandingMessage, LandingModel } from "./message";
 import { samples } from "./samples";
 
@@ -12,7 +12,7 @@ type Builder = Html.H<LandingMessage>;
 /** Scrolls to each new message, as every chat does. */
 const FollowChat = Mount.make(
   "FollowChat",
-  { args: { last: Schema.Int, waiting: Schema.Boolean } },
+  { args: { last: Schema.Int, waiting: Schema.Boolean, platform: Platform } },
   (node: HTMLElement, _args, changes) =>
     Stream.runForEach(changes, () =>
       Effect.sync(() => {
@@ -93,6 +93,8 @@ export const ChatPanel = (h: Builder, model: LandingModel) =>
       FollowChat({
         last: model.nextId,
         waiting: Arr.some(model.exchanges, ({ answered }) => !answered),
+        // Discord's layout is taller, so a switch moves the newest message.
+        platform: model.platform,
       }),
     )
     .class(

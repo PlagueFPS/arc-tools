@@ -69,12 +69,6 @@ export const makeAccount = Effect.fnUntraced(function* (config: AccountConfig) {
   };
 });
 
-export const accountLayer = (config: AccountConfig) =>
-  Layer.effect(
-    TwitchAccount,
-    makeAccount(config).pipe(Effect.map((account) => account.service)),
-  );
-
 export class AccountService extends Context.Service<
   AccountService,
   Effect.Success<ReturnType<typeof makeAccount>>
