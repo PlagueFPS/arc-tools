@@ -20,6 +20,12 @@ export const websiteBuild = (dev: boolean) => ({
   },
 });
 
+/** How often one visitor may start a Twitch sign-in. */
+export const enrollmentLimit = Cloudflare.RateLimit("ENROLLMENT_LIMIT", {
+  namespaceId: 1001,
+  simple: { limit: 5, period: 60 },
+});
+
 export const Website = Effect.gen(function* () {
   const bot = yield* Bot;
   const stage = yield* Stage;
@@ -35,6 +41,7 @@ export const Website = Effect.gen(function* () {
     dev: { port: 3000, strictPort: true },
     env: {
       BOT: bot,
+      ENROLLMENT_LIMIT: enrollmentLimit,
       VITE_DISCORD_INSTALL_URL: discordInstallUrl,
       ARC_WEBSITE_URL: configuredWebsiteOrigin,
       ARC_WEBSITE_SELF: Cloudflare.Worker.URL,

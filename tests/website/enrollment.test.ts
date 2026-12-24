@@ -48,6 +48,7 @@ import { Tenants } from "../../apps/bot/src/tenant/contracts.js";
 import {
   enrollmentCookie,
   enrollmentHead,
+  visitorKey,
   localEnrollmentCookie,
   websiteHttp,
 } from "../../apps/website/src/server/enrollment.js";
@@ -993,5 +994,59 @@ test(
         }),
       )).status,
     ).toBe(403);
+  }),
+);
+
+test(
+  "a visitor over the sign-in limit gets a 429 and never reaches the account",
+  Effect.gen(function* () {
+    const visitors: string[] = [];
+
+    const http = websiteHttp(
+      Effect.die("the account must not be called"),
+      undefined,
+      (visitor) =>
+        Effect.sync(() => {
+          visitors.push(visitor);
+
+          return false;
+        }),
+    );
+
+    const response = yield* http.begin(
+      new Request("https://website.fixture.invalid/oauth/twitch/enroll", {
+        headers: { "cf-connecting-ip": "192.0.2.7" },
+      }),
+    );
+
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe("60");
+    expect(response.headers.has("set-cookie")).toBe(false);
+    privateHeaders(response);
+    expect(yield* Effect.promise(() => response.json())).toEqual({
+      error: "enrollment-rate-limited",
+    });
+    expect(visitors).toEqual(["192.0.2.7"]);
+  }),
+);
+
+test(
+  "one IPv6 network counts as one visitor",
+  Effect.sync(() => {
+    const key = (address?: string) =>
+      Option.getOrNull(
+        visitorKey(
+          new Request("https://website.fixture.invalid", {
+            headers: address ? { "cf-connecting-ip": address } : undefined,
+          }),
+        ),
+      );
+
+    expect(key()).toBeNull();
+    expect(key("192.0.2.7")).toBe("192.0.2.7");
+    expect(key("2001:db8:0:1::5")).toBe("2001:db8:0:1");
+    expect(key("2001:db8:0:1:a:b:c:d")).toBe("2001:db8:0:1");
+    expect(key("2001:db8::5")).toBe("2001:db8:0:0");
+    expect(key("::1")).toBe("0:0:0:0");
   }),
 );
