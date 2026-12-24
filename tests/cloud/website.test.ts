@@ -6,7 +6,7 @@ import * as Alchemy from "alchemy";
 import { localState } from "alchemy/State";
 import { Effect } from "effect";
 
-import { websiteBuild } from "../../stacks/website.js";
+import { enrollmentLimit, websiteBuild } from "../../stacks/website.js";
 
 const port = 3977;
 
@@ -28,6 +28,7 @@ const Stack = Alchemy.Stack(
       ARC_WEBSITE_URL: url,
       ARC_WEBSITE_SELF: url,
       ARC_STAGE: "test-website",
+      ENROLLMENT_LIMIT: enrollmentLimit,
     },
   }).pipe(Effect.asVoid),
 );
@@ -84,5 +85,21 @@ test(
     expect(head.headers.get("cache-control")).toContain("no-store");
     expect((yield* request("/oauth/twitch/enroll")).status).toBe(503);
     expect((yield* request("/oauth/twitch/enroll/status")).status).toBe(401);
+  }),
+);
+
+test(
+  "one visitor may start five sign-ins a minute without affecting others",
+  Effect.gen(function* () {
+    const begin = (address: string) =>
+      request("/oauth/twitch/enroll", {
+        headers: { "cf-connecting-ip": address },
+      }).pipe(Effect.map((response) => response.status));
+
+    // 503 is a sign-in that was allowed: this site has no Bot to pass it to.
+    for (const host of ["1", "2", "3", "4", "5"])
+      expect(yield* begin(`2001:db8:0:1::${host}`)).toBe(503);
+    expect(yield* begin("2001:db8:0:1::6")).toBe(429);
+    expect(yield* begin("2001:db8:0:2::1")).toBe(503);
   }),
 );

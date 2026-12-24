@@ -517,7 +517,10 @@ test(
       yield* h.authorize();
 
       const intents = yield* Effect.forEach(
-        Array.from({ length: 8 }, (_, i) => `capacity-${i}`),
+        Array.from(
+          { length: policy.maxEnrollmentIntents },
+          (_, i) => `capacity-${i}`,
+        ),
         (label) => enrollmentInput(label),
       );
 
@@ -533,7 +536,7 @@ test(
         return yield* Effect.die("Missing capacity intents");
       const replacement = { ...overflow, previousSession: first.session };
       yield* h.enrollment.begin(replacement);
-      expect(snapshot(h).enrollments.length).toBe(8);
+      expect(snapshot(h).enrollments.length).toBe(policy.maxEnrollmentIntents);
       h.control.usersGate = yield* Deferred.make<void>();
       h.control.usersStarted = yield* Deferred.make<void>();
       publicGrant(h, "public_a", "800");
