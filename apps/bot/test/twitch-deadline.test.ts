@@ -289,11 +289,11 @@ for (const [worker, tenant, account] of [
 
 for (const at of [10020, 10021])
   test(
-    `signed Twitch admission rejects the original cutoff at Tenant time ${at}`,
+    `signed Twitch admission acknowledges and drops a command past its cutoff at Tenant time ${at}`,
     Effect.gen(function* () {
       const h = yield* fixture(20);
       h.clocks.tenant = at;
-      expect((yield* h.request()).status).toBe(503);
+      expect((yield* h.request()).status).toBe(204);
       expect(h.work()).toBeUndefined();
       expect(h.posts()).toBe(0);
       expect(h.f.source.calls).toHaveLength(0);
