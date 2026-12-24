@@ -135,6 +135,7 @@ const fixture = Effect.fnUntraced(function* (worker: number) {
               stage: identity.stage,
               revision: "clock-contract",
               manifestHash: "fixture",
+              twitch: "ready",
             }),
           ),
         ),

@@ -35,7 +35,7 @@ Isolation uses a unique stage and its stage-specific emulator storage. Alchemy m
 .agents/skills/verify-arctools/scripts/local.sh doctor "$VERIFY_STAGE"
 ```
 
-This read-only check requires this stage's launch record and a matching endpoint. It reads `/health` and compares HTTP 200, `status: ready`, exact stage, Git revision, and the locally computed command manifest hash. It saves `doctor.json`. Run it first when requests look wrong. Health proves build identity, not Twitch authorization or Discord command propagation.
+This read-only check requires this stage's launch record and a matching endpoint. It reads `/health` and compares HTTP 200, `status: ready`, exact stage, Git revision, the locally computed command manifest hash, and `twitch: needs-attention`, because fixture identities never complete Twitch setup. It saves `doctor.json`. Run it first when requests look wrong. Health proves build identity, not Twitch authorization or Discord command propagation.
 
 ## Drive
 

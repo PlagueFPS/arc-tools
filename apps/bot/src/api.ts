@@ -1,3 +1,4 @@
+import { TwitchHealth } from "@arctools/twitch/server";
 import { Schema } from "effect";
 import { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 
@@ -11,6 +12,7 @@ export class BotApi extends HttpApi.make("arc-tools").add(
         stage: Schema.String,
         revision: Schema.String,
         manifestHash: Schema.String,
+        twitch: TwitchHealth,
       }),
     }),
   ),

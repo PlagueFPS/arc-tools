@@ -188,6 +188,7 @@ test(
       stage: settings.stage,
       revision: "unreleased",
       manifestHash: yield* manifestHash,
+      twitch: "needs-attention",
     });
 
     const bytes = new Uint8Array([

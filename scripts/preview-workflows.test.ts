@@ -502,6 +502,9 @@ describe("workflow event and dependency behavior", () => {
     expect(
       step(release, "release", "Recheck main immediately before deployment").if,
     ).toBe("github.event_name == 'push'");
+    const twitch = step(release, "release", "Report Twitch health");
+    expect(twitch.if).toContain("steps.deploy.outcome == 'success'");
+    expect(twitch.run).toContain('--revision "$ARC_BUILD_REVISION"');
   });
 });
 

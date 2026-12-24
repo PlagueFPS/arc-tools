@@ -29,6 +29,7 @@ import {
   type EnvironmentConfig,
   runtimeConfig,
 } from "./config.js";
+import { healthHandlers, TwitchHealthCheck } from "./health.js";
 import { ConfirmedSubscriptions } from "./ingress/confirmed-subscriptions.js";
 import { ingressHandlers } from "./ingress/handlers.js";
 import { operatorHandlers } from "./operator/handlers.js";
@@ -112,6 +113,11 @@ export const botLayer = <R = never>(
         Effect.provide(ConfirmedSubscriptions.layer),
       );
 
+      const twitchHealth = yield* TwitchHealthCheck.pipe(
+        // oxlint-disable-next-line effecttsgo/strict-effect-provide -- This Worker adapter is the composition root, so every request in the isolate shares one answer.
+        Effect.provide(TwitchHealthCheck.layer),
+      );
+
       return {
         ...botOperations({
           account: client,
@@ -139,15 +145,9 @@ export const botLayer = <R = never>(
 
             const handler = yield* HttpApiBuilder.layer(BotApi).pipe(
               Layer.provide(
-                HttpApiBuilder.group(BotApi, "health", (handlers) =>
-                  handlers.handle("health", () =>
-                    Effect.succeed({
-                      status: "ready",
-                      stage: identity.stage,
-                      revision,
-                      manifestHash: hash,
-                    }),
-                  ),
+                healthHandlers(
+                  { stage: identity.stage, revision, manifestHash: hash },
+                  twitchHealth.read(account.status),
                 ),
               ),
               Layer.provide(
