@@ -1,95 +1,62 @@
 import { commandCatalog, type CommandName } from "@arctools/commands/catalog";
-import { Array as Arr, Schema, String as Str } from "effect";
+import { Array as Arr, Option, Schema } from "effect";
 
-export const Category = Schema.Literals(["All", "Items", "Workshop", "Events"]);
+export const Platform = Schema.Literals(["twitch", "discord"]);
 
-export type Category = typeof Category.Type;
+export type Platform = typeof Platform.Type;
 
-export const categoryLayout = {
-  All: { left: 4, width: 46 },
-  Items: { left: 52, width: 58 },
-  Workshop: { left: 112, width: 90 },
-  Events: { left: 204, width: 68 },
-} satisfies Record<Category, { left: number; width: number }>;
+export const platformName = {
+  twitch: "Twitch",
+  discord: "Discord",
+} satisfies Record<Platform, string>;
 
-export const categoryFor = (name: CommandName): Category => {
-  if (name === "event" || name === "active" || name === "upcoming")
-    return "Events";
+export const Command = Schema.Literals(
+  Arr.map(commandCatalog, (command) => command.name),
+);
 
-  if (name === "craft" || name === "recycle" || name === "recycleto")
-    return "Workshop";
+/** The commands by the question they answer, in the order every variant shows them. */
+export const groups = [
+  { title: "Where to find it", commands: ["find", "loot"] },
+  { title: "What it’s worth", commands: ["sell", "buy"] },
+  {
+    title: "What to do with it",
+    commands: ["craft", "recycle", "recycleto"],
+  },
+  { title: "What’s on now", commands: ["event", "active", "upcoming"] },
+] as const satisfies ReadonlyArray<{
+  readonly title: string;
+  readonly commands: ReadonlyArray<CommandName>;
+}>;
 
-  return "Items";
-};
+/** Every command, in the order the groups list them. */
+export const stops: ReadonlyArray<CommandName> = Arr.flatMap(
+  groups,
+  (group): ReadonlyArray<CommandName> => group.commands,
+);
 
-export const visibleCommands = (category: Category) =>
-  Arr.filter(
-    commandCatalog,
-    (command) => category === "All" || categoryFor(command.name) === category,
+export const stopIndex = (name: CommandName) =>
+  Option.getOrElse(
+    Arr.findFirstIndex(stops, (stop) => stop === name),
+    () => 0,
   );
 
-export const Author = Schema.Literals([
-  "scrappy",
-  "luna_loots",
-  "moss",
-  "raider_elle",
-  "You",
-  "ARCToolsBot",
-]);
+export const catalogEntry = (name: CommandName) =>
+  Option.getOrElse(
+    Arr.findFirst(commandCatalog, (command) => command.name === name),
+    () => commandCatalog[0]!,
+  );
 
-export const ChatLine = Schema.Struct({
-  id: Schema.Int,
-  author: Author,
-  text: Schema.String,
-});
+/**
+ * The parts of a command before its subject: `!find ` in Twitch chat, and
+ * `/find item:` in Discord.
+ */
+export const invocationStart = (name: CommandName, platform: Platform) => {
+  const option = Option.map(
+    Arr.head<string>(
+      Arr.map(catalogEntry(name).slashOptions, (option) => option.name),
+    ),
+    (option) => (platform === "discord" ? ` ${option}:` : " "),
+  );
 
-export type ChatLine = typeof ChatLine.Type;
-
-const sampleReplies = {
-  find: "Sensors can be found in Security, Technological areas and can be dropped by Snitch, ARC Surveyor.",
-  recycle:
-    "These items are granted for recycling Sensors: Metal Parts (x1), Wires (x1)",
-  event: "Harvester on Blue Gate starts in 18m",
+  return `${platform === "discord" ? "/" : "!"}${name}${Option.getOrElse(option, () => "")}`;
 };
-
-export const samples = [
-  {
-    command: "!find sensors",
-    answer: sampleReplies.find,
-  },
-  {
-    command: "!recycle sensors",
-    answer: sampleReplies.recycle,
-  },
-  {
-    command: "!event harvester",
-    answer: sampleReplies.event,
-  },
-];
-
-export const replyFor = (text: string) =>
-  Arr.findFirst(samples, (sample) => sample.command === Str.toLowerCase(text));
-
-export const chatLoop: ReadonlyArray<Omit<ChatLine, "id">> = [
-  { author: "scrappy", text: "that was way too close" },
-  { author: "luna_loots", text: "did you grab the sensors?" },
-  { author: "moss", text: "check the next building" },
-  { author: "raider_elle", text: "!find sensors" },
-  {
-    author: "ARCToolsBot",
-    text: "@raider_elle " + sampleReplies.find,
-  },
-  { author: "scrappy", text: "nice, one less tab open" },
-  { author: "luna_loots", text: "!recycle sensors" },
-  {
-    author: "ARCToolsBot",
-    text: "@luna_loots " + sampleReplies.recycle,
-  },
-  { author: "moss", text: "we have room for one more run" },
-  { author: "raider_elle", text: "!event harvester" },
-  {
-    author: "ARCToolsBot",
-    text: "@raider_elle " + sampleReplies.event,
-  },
-  { author: "scrappy", text: "squad ready? let’s head topside" },
-];

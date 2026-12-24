@@ -25,7 +25,6 @@ import {
   initialThemeState,
 } from "./theme/theme";
 import { Header } from "./view/header";
-import { BrandMark } from "./view/icons";
 import { NotFound } from "./view/notFound";
 import { nativeNavigation, wrap } from "./view/shared";
 
@@ -34,22 +33,32 @@ export const AppMessage = UiSchema.TaggedEnum({
   ClickedToggleTheme: {},
   RestoredTheme: { theme: Schema.Option(Theme) },
   ChangedSystemTheme: { theme: Theme },
+  RequestedThemeHint: { open: Schema.Boolean },
 });
 
 /** The shell every page shares. It owns the route and the color theme. */
 export const AppNoDeps = Html.component({
   name: "App",
   props: Schema.Struct({ route: AppRoute }),
-  model: Schema.Struct({ route: AppRoute, theme: ThemeState }),
+  model: Schema.Struct({
+    route: AppRoute,
+    theme: ThemeState,
+    themeHintOpen: Schema.Boolean,
+  }),
   message: AppMessage,
 }).make({
   init: ($) =>
-    $.set({ route: $.props.route, theme: initialThemeState() }).run(
+    $.set({
+      route: $.props.route,
+      theme: initialThemeState(),
+      themeHintOpen: false,
+    }).run(
       RestoreTheme.make().pipe(
         Command.map((theme) => AppMessage.RestoredTheme({ theme })),
       ),
     ),
   update: {
+    RequestedThemeHint: ($, { open }) => $.evolve({ themeHintOpen: open }),
     ChangedRoute: ($, { route }) => $.evolve({ route }),
     ClickedToggleTheme: ($) =>
       Option.match(effectiveTheme($.model.theme), {
@@ -107,23 +116,26 @@ export const AppNoDeps = Html.component({
       }),
     ),
   ],
-  view: (h, { route, theme }) =>
-    h.div.class("min-h-screen bg-background pb-[110px]").children(
+  view: (h, { route, theme, themeHintOpen }) =>
+    h.div.class("flex min-h-dvh flex-col bg-background").children(
       h.a
         .attr("href", "#main")
         .attr("rel", nativeNavigation)
         .class(
-          "absolute -top-[100px] left-5 z-10 bg-primary p-3 text-primary-foreground focus:top-[15px]",
+          "absolute -top-[100px] left-5 z-10 rounded-full bg-foreground px-5 py-3 text-background focus:top-4",
         )
         .children("Skip to content"),
       Header(h, {
         route,
         theme,
+        themeHintOpen,
         onToggleTheme: AppMessage.ClickedToggleTheme(),
+        onThemeHint: (open) => AppMessage.RequestedThemeHint({ open }),
       }),
       h.main
         .id("main")
         .attr("tabindex", "-1")
+        .class("flex grow flex-col outline-none")
         .children(
           AppRoute.match(route, {
             Home: (route) => Landing(h, { key: AppRoute.printPath(route) }),
@@ -133,18 +145,23 @@ export const AppNoDeps = Html.component({
           }),
         ),
       h.footer
-        .class(
-          wrap,
-          "flex justify-between gap-6 border-t border-border pt-[25px] text-[13px] text-muted-foreground max-[620px]:flex-col max-[620px]:gap-2",
-        )
+        .class("on-ground bg-ground text-[15px] text-ground-muted")
         .children(
-          h.span
-            .class("flex items-center gap-1.5")
+          h.div
+            .class(
+              wrap,
+              "flex flex-wrap justify-between gap-x-10 gap-y-2 py-10",
+            )
             .children(
-              BrandMark(h, "size-[18px]"),
-              "ARCToolsBot · Powered by the Metaforge ARC Raiders API",
+              h.p(
+                "Data from the ",
+                h.a
+                  .attr("href", "https://metaforge.app/arc-raiders")
+                  .class("text-ground-foreground underline underline-offset-4")
+                  .children("Metaforge ARC Raiders API"),
+              ),
+              h.p("Community project, not affiliated with Embark Studios"),
             ),
-          h.span("Community project. Not affiliated with Embark Studios."),
         ),
     ),
 });

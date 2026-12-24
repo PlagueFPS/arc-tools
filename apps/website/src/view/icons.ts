@@ -15,17 +15,9 @@ export const PlatformIcon = <M>(h: Html.H<M>, platform: keyof typeof paths) =>
     .class("size-5 shrink-0 fill-current")
     .children(h.path.attr("d", paths[platform]));
 
-export const BrandMark = <M>(h: Html.H<M>, className = "size-[31px]") =>
-  h.svg
-    .attr("viewBox", "0 0 32 32")
-    .attr("aria-hidden", "true")
-    .class(className, "shrink-0 fill-current")
-    .children(
-      h.path.attr("d", "M0 29 11 3h7L7 29zm13 0 7-17 12 17h-8l-3-5-2 5z"),
-    );
-
-const themeIconPaths = {
+const strokes = {
   light: [
+    "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8",
     "M12 2v2",
     "M12 20v2",
     "m4.93 4.93 1.41 1.41",
@@ -36,19 +28,25 @@ const themeIconPaths = {
     "m19.07 4.93-1.41 1.41",
   ],
   dark: ["M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"],
+  chevron: ["m6 9 6 6 6-6"],
+  check: ["m5 12.5 4.5 4.5L19 7.5"],
+  copy: [
+    "M9 9h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2",
+    "M4 15a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2",
+  ],
+  plus: ["M12 5v14", "M5 12h14"],
 };
 
-export const ThemeIcon = <M>(
+export const Icon = <M>(
   h: Html.H<M>,
-  theme: keyof typeof themeIconPaths,
+  name: keyof typeof strokes,
+  className = "size-[18px]",
 ) =>
   h.svg
     .attr("viewBox", "0 0 24 24")
     .attr("aria-hidden", "true")
     .class(
-      "size-[18px] shrink-0 fill-none stroke-current stroke-[1.75] [stroke-linecap:round] [stroke-linejoin:round]",
+      className,
+      "shrink-0 fill-none stroke-current stroke-2 [stroke-linecap:round] [stroke-linejoin:round]",
     )
-    .children(
-      theme === "light" && h.circle.attrs({ cx: "12", cy: "12", r: "4" }),
-      Arr.map(themeIconPaths[theme], (d) => h.path.attr("d", d)),
-    );
+    .children(Arr.map(strokes[name], (d) => h.path.attr("d", d)));

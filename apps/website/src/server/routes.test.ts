@@ -29,7 +29,7 @@ test.each(["/", "/connect"])(
       expect(response.status).toBe(200);
       expect(Str.replace(/<[^>]*>/g, "")(html)).toContain(
         path === "/"
-          ? "The best ARC Raiders chat bot."
+          ? "Ask chat where the loot is."
           : "Checking the connection session in this browser.",
       );
       expect(html).not.toContain("private-fixture");

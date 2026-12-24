@@ -1,19 +1,31 @@
 import type { Html } from "effect/ui/html";
 
+import { buttonVariants } from "../components/ui/button";
 import { AppRoute } from "../routes";
-import { Eyebrow, contentPage, pageTitle, primaryButton } from "./shared";
+import { Horizon, HorizonBands } from "./horizon";
+import { SkyHeading, wrap } from "./shared";
 
 export const NotFound = <M>(h: Html.H<M>) =>
-  h.section
-    .class(contentPage)
-    .children(
-      Eyebrow(h).children("404 / OFF THE MAP"),
-      h.h1.class(pageTitle).children("Nothing to loot here."),
-      h.p
-        .class("mb-6 text-muted-foreground")
-        .children("This page could not be found."),
-      h.a
-        .attr("href", AppRoute.Home.href())
-        .class(primaryButton)
-        .children("Back to ARCToolsBot"),
-    );
+  h.div.class("flex grow flex-col").children(
+    h.div
+      .class(wrap, "pt-10 pb-12 text-center tablet:pt-16")
+      .children(SkyHeading(h).children("Nothing to loot here.")),
+    Horizon(h, { signal: "off" })
+      .class("grow")
+      .children(
+        HorizonBands(h),
+        h.div
+          .class(
+            "horizon-face flex flex-col items-center px-5 pb-20 text-center",
+          )
+          .children(
+            h.p
+              .class("mb-7 text-lg text-ground-muted")
+              .children("This page doesn’t exist, or it has moved."),
+            h.a
+              .attr("href", AppRoute.Home.href())
+              .class(buttonVariants({ variant: "groundPrimary" }))
+              .children("Back to ARCToolsBot"),
+          ),
+      ),
+  );

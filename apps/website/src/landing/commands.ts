@@ -1,40 +1,10 @@
 import { Effect, Layer, Schema } from "effect";
 import { Command } from "effect/ui";
 
-import { afterPaint } from "../lib/paint";
-
 class ClipboardUnavailable extends Schema.TaggedError<
   ClipboardUnavailable,
   { readonly brand: unique symbol }
 >()("ClipboardUnavailable", {}) {}
-
-/** Pauses before the bot answers, so the preview reads like a conversation. */
-export class ComposeReply extends Command.Service<ComposeReply>()(
-  "landing/ComposeReply",
-  { args: { text: Schema.String }, success: Schema.String },
-) {
-  static readonly layer = this.toLayer(({ text }) =>
-    Effect.succeed(text).pipe(Effect.delay("650 millis")),
-  );
-}
-
-/** Scrolls the chat feed to the line that was just added. */
-export class FollowChat extends Command.Service<FollowChat>()(
-  "landing/FollowChat",
-  { mode: "switch" },
-) {
-  static readonly layer = this.toLayer(() =>
-    afterPaint.pipe(
-      Effect.andThen(
-        Effect.sync(() => {
-          const feed = document.getElementById("chat-feed");
-
-          if (feed) feed.scrollTop = feed.scrollHeight;
-        }),
-      ),
-    ),
-  );
-}
 
 const writeClipboard = (text: string) =>
   Effect.tryPromise({
@@ -88,9 +58,58 @@ export class HoldCopied extends Command.Service<HoldCopied>()(
   static readonly layer = this.toLayer(() => Effect.sleep("2 seconds"));
 }
 
+/** How long the bot seems to type. A newer command restarts it. */
+export class TypeReply extends Command.Service<TypeReply>()(
+  "landing/TypeReply",
+  { success: Schema.Void, mode: "switch" },
+) {
+  static readonly layer = this.toLayer(() => Effect.sleep("700 millis"));
+}
+
+/** Whether someone can see the chat and is not pointing at it or reading back. */
+const isWatchingChat = Effect.sync(() => {
+  const demo = document.getElementById("try");
+  const log = demo?.querySelector("[role=log]");
+
+  if (document.hidden || !demo || !log) return false;
+  const bounds = log.getBoundingClientRect();
+
+  return (
+    bounds.bottom > 0 &&
+    bounds.top < innerHeight &&
+    log.scrollHeight - log.scrollTop - log.clientHeight < 32 &&
+    !demo.matches(":has(:focus-visible)") &&
+    !log.matches(":hover")
+  );
+});
+
+/**
+ * Leaves time to read an answer, for as long as nobody is watching. False
+ * when the visitor asked for less motion, so the chat should not play at all.
+ */
+export class ReadAnswer extends Command.Service<ReadAnswer>()(
+  "landing/ReadAnswer",
+  {
+    args: { milliseconds: Schema.Int },
+    success: Schema.Boolean,
+    mode: "switch",
+  },
+) {
+  static readonly layer = this.toLayer(
+    Effect.fnUntraced(function* ({ milliseconds }) {
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
+      yield* Effect.sleep(milliseconds);
+
+      while (!(yield* isWatchingChat)) yield* Effect.sleep("1 second");
+
+      return true;
+    }),
+  );
+}
+
 export const LandingCommands = Layer.mergeAll(
-  ComposeReply.layer,
-  FollowChat.layer,
   CopyCommand.layer,
   HoldCopied.layer,
+  TypeReply.layer,
+  ReadAnswer.layer,
 );

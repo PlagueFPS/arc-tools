@@ -79,6 +79,55 @@ describe("sellHandler", () => {
     }),
   );
 
+  for (const [label, data, expected] of [
+    [
+      "a gameplay item before a cosmetic",
+      [
+        {
+          id: "game-cosmetic-1",
+          name: "Banana (Backpack Charm)",
+          item_type: "Cosmetic",
+          value: null,
+        },
+        {
+          id: "bandage",
+          name: "Bandage",
+          item_type: "Quick Use",
+          value: 250,
+        },
+      ],
+      "Bandage can be sold for 250 coins each",
+    ],
+    [
+      "a cosmetic when nothing else matches",
+      [
+        {
+          id: "abyss-outfit",
+          name: "Abyss (Outfit)",
+          item_type: "Outfits",
+          value: null,
+        },
+      ],
+      "Abyss (Outfit) cannot be sold.",
+    ],
+  ] as const) {
+    test(
+      `answers for ${label}`,
+      Effect.gen(function* () {
+        const fixture = yield* makeFixture();
+        fixture.respond((url) =>
+          Effect.succeed(
+            Response.json({ data: url.searchParams.has("search") ? data : [] }),
+          ),
+        );
+
+        expect(
+          yield* sellHandler("ban").pipe(Effect.provide(fixture.layer)),
+        ).toBe(expected);
+      }),
+    );
+  }
+
   test(
     "says an item without a value cannot be sold",
     Effect.gen(function* () {

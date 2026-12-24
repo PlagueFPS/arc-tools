@@ -18,7 +18,6 @@ import {
   HttpClientRequest,
 } from "effect/http";
 
-import { Catalog } from "./autocomplete.js";
 import {
   ArcData,
   DataUnavailable,
@@ -26,9 +25,11 @@ import {
 } from "./data-service.js";
 import {
   ArcsAPIResponse,
+  CatalogItem,
   EventAPIResponse,
   ItemAPIResponse,
   TradersAPIResponse,
+  isCosmetic,
 } from "./schema.js";
 
 export const cachePolicy = {
@@ -139,7 +140,7 @@ export const makeSource = Effect.fnUntraced(function* (
       const endpoint = resource === "items-catalog" ? "items" : "arcs";
 
       const Page = Schema.Struct({
-        data: Catalog.fields.data,
+        data: Schema.Array(CatalogItem),
         pagination: Schema.Struct({
           page: Schema.Int.check(Schema.isGreaterThan(0)),
           total: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
@@ -150,7 +151,7 @@ export const makeSource = Effect.fnUntraced(function* (
         }),
       });
 
-      const names: { readonly name: string }[] = [];
+      const rows: (typeof CatalogItem.Type)[] = [];
       let total = 0;
       let totalPages = 1;
 
@@ -173,13 +174,18 @@ export const makeSource = Effect.fnUntraced(function* (
           result.pagination.hasNextPage !== page < totalPages
         )
           return yield* new DataUnavailable({ resource, reason: "source" });
-        names.push(...result.data);
+        rows.push(...result.data);
       }
 
-      if (names.length !== total)
+      if (rows.length !== total)
         return yield* new DataUnavailable({ resource, reason: "source" });
 
-      return { data: names };
+      return {
+        data: Arr.map(
+          Arr.filter(rows, (row) => !isCosmetic(row)),
+          ({ name }) => ({ name }),
+        ),
+      };
     },
     (effect, resource) =>
       effect.pipe(

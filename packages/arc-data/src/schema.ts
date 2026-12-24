@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Option, Schema } from "effect";
 
 const ComponentSchema = Schema.Struct({
   quantity: Schema.Finite,
@@ -49,11 +49,29 @@ export class ArcsAPIResponse extends Schema.Class<
   data: Schema.Array(Arc),
 }) {}
 
+const ItemType = Schema.OptionFromOptionalNullOr(Schema.String);
+
+/** Skins, charms and emotes. Commands have little to say about them. */
+export const isCosmetic = (item: {
+  readonly item_type: Option.Option<string>;
+}) =>
+  Option.exists(
+    item.item_type,
+    (type) => type === "Cosmetic" || type === "Outfits",
+  );
+
+/** A catalog row, with what decides whether to suggest its name. */
+export const CatalogItem = Schema.Struct({
+  name: Schema.String,
+  item_type: ItemType,
+});
+
 export class Item extends Schema.Class<Item, { readonly brand: unique symbol }>(
   "Item",
 )({
   id: Schema.String,
   name: Schema.String,
+  item_type: ItemType,
   /** Absent for items that cannot be sold, such as outfits. */
   value: Schema.OptionFromOptionalNullOr(Schema.Finite),
   workbench: Schema.OptionFromOptionalNullOr(Schema.String),

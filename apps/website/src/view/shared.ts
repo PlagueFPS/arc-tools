@@ -1,8 +1,8 @@
 import type { Html } from "effect/ui/html";
 
-import { buttonVariants } from "../components/ui/button";
-import { cn } from "../lib/utils";
+import { type ButtonVariant, buttonVariants } from "../components/ui/button";
 import { enrollmentPath } from "../routes";
+import { PlatformIcon } from "./icons";
 
 /**
  * The `rel` that keeps a link out of the client router. Enrollment needs it
@@ -11,31 +11,22 @@ import { enrollmentPath } from "../routes";
  */
 export const nativeNavigation = "external";
 
-export const wrap =
-  "mx-auto w-[min(1180px,calc(100%-80px))] max-[900px]:w-[calc(100%-40px)]";
-
-export const contentPage = cn(
-  wrap,
-  "min-h-[calc(100vh-195px)] max-w-[740px] py-[35px] pb-[55px] tablet:pt-[58px] tablet:pb-[85px]",
-);
-
-export const pageTitle =
-  "mt-[35px] mb-[23px] font-heading text-[clamp(36px,5vw,50px)] font-semibold leading-[1.15] tracking-[-2px]";
-
-export const primaryButton = buttonVariants({ size: "lg" });
-
-export const Eyebrow = <M>(h: Html.H<M>) =>
-  h.p.class(
-    "flex items-center gap-2 text-[10px] font-bold leading-[1.7] tracking-[1.8px] text-foreground",
-  );
+export const wrap = "mx-auto w-[min(1180px,calc(100%-40px))]";
 
 /** Starts enrollment with a full page load, since the Worker answers with a redirect to Twitch. */
-export const ConnectLink = <M>(h: Html.H<M>) =>
+export const TwitchLink = <M>(h: Html.H<M>, variant: ButtonVariant) =>
   h.a
     .attr("href", enrollmentPath)
     .attr("rel", nativeNavigation)
-    .class(primaryButton)
-    .children(
-      "Connect Twitch",
-      h.span.attr("aria-hidden", "true").children("↗"),
-    );
+    .class(buttonVariants({ variant }))
+    .children(PlatformIcon(h, "twitch"));
+
+export const DiscordLink = <M>(h: Html.H<M>, variant: ButtonVariant) =>
+  h.a
+    .attr("href", import.meta.env.VITE_DISCORD_INSTALL_URL)
+    .class(buttonVariants({ variant }))
+    .children(PlatformIcon(h, "discord"));
+
+/** The heading above a page's horizon. */
+export const SkyHeading = <M>(h: Html.H<M>) =>
+  h.h1.class("sign mx-auto text-[clamp(38px,5.4vw,84px)]");

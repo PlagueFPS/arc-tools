@@ -53,7 +53,7 @@ layer(at("/"), { buildPerTest: true })("home", (it) => {
       const app = yield* play;
 
       expect(app.root.head().title).toBe("ARCToolsBot · ARC Raiders chat bot");
-      yield* app.expect(heading).toHaveText("The best ARC Raiders chat bot.");
+      yield* app.expect(heading).toHaveText("Ask chat where the loot is.");
       yield* app
         .expect(role("link", { name: "Skip to content" }))
         .toHaveAttributes({ href: "#main", rel: "external" });
@@ -145,7 +145,7 @@ layer(TestHost.layer(), { buildPerTest: true })("navigation", (it) => {
 
         yield* app.expect(role("button", { name: "Checking…" })).toExist();
         yield* router.push(AppRoute.Home());
-        yield* app.expect(heading).toHaveText("The best ARC Raiders chat bot.");
+        yield* app.expect(heading).toHaveText("Ask chat where the loot is.");
         yield* Deferred.await(interrupted);
       }).pipe(
         // oxlint-disable-next-line effecttsgo/strict-effect-provide -- This test owns its HTTP client.

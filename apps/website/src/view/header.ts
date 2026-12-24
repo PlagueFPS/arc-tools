@@ -1,65 +1,95 @@
 import { Option } from "effect";
 import type { Html } from "effect/ui/html";
+import { Tooltip } from "effect/ui/kit";
 
-import { cn } from "../lib/utils";
+import { Button } from "../components/ui/button";
 import { AppRoute } from "../routes";
 import {
   type ThemeState,
   effectiveTheme,
   themeTransitionKey,
 } from "../theme/theme";
-import { BrandMark, ThemeIcon } from "./icons";
+import { BrandLogo } from "./brand";
+import { Icon } from "./icons";
 import { nativeNavigation, wrap } from "./shared";
 
-/** Matches the command filter's indicator so the site moves with one voice. */
 const iconMotion =
-  "[grid-area:1/1] grid place-items-center transition-[opacity,rotate,scale,filter] duration-250 ease-[cubic-bezier(.23,1,.32,1)] group-focus-visible:transition-none";
+  "[grid-area:1/1] grid place-items-center transition-[opacity,rotate,scale,filter] duration-250 ease-out group-focus-visible:transition-none";
 
 const themeTransition = `data-${themeTransitionKey}`;
 
+/** Follows the page's theme in CSS, so it is right before the page hydrates. */
+const ThemeLabel = <M>(h: Html.H<M>) => [
+  h.span.class("dark:hidden").children("Switch to night"),
+  h.span.class("hidden dark:inline").children("Switch to day"),
+];
+
 const ThemeSwitcher = <M>(
   h: Html.H<M>,
-  options: { readonly theme: ThemeState; readonly onToggle: M },
+  options: {
+    readonly theme: ThemeState;
+    readonly hintOpen: boolean;
+    readonly onToggle: M;
+    readonly onHint: (open: boolean) => M;
+  },
 ) =>
-  h.button
-    .id("theme-switcher")
-    .attr("type", "button")
-    .disabled(
-      !options.theme.restored || Option.isNone(effectiveTheme(options.theme)),
-    )
-    .on("click", options.onToggle)
-    .class(
-      "group -mr-[11px] grid size-10 place-items-center rounded-[5px] text-muted-foreground transition-[color,background-color,scale] duration-150 ease-out hover:bg-muted hover:text-foreground [&:active:not(:focus-visible)]:scale-[.95] max-[620px]:-mr-2.5",
-    )
-    .children(
-      h.span.class("sr-only dark:hidden").children("Switch to dark theme"),
-      h.span
-        .class("sr-only hidden dark:block")
-        .children("Switch to light theme"),
-      h.span
-        .attr(themeTransition, "")
-        .class(
-          iconMotion,
-          "dark:-rotate-90 dark:scale-[.6] dark:opacity-0 dark:blur-[2px]",
-        )
-        .children(ThemeIcon(h, "light")),
-      h.span
-        .attr(themeTransition, "")
-        .class(
-          iconMotion,
-          "rotate-90 scale-[.6] opacity-0 blur-[2px] dark:rotate-0 dark:scale-100 dark:opacity-100 dark:blur-none",
-        )
-        .children(ThemeIcon(h, "dark")),
-    );
+  Tooltip(h, {
+    props: { open: options.hintOpen, sideOffset: 8, align: "end" },
+    onEmit: {
+      RequestedOpen: () => options.onHint(true),
+      RequestedClose: () => options.onHint(false),
+    },
+    view: (tooltip) =>
+      h.div.children(
+        Button(h, {
+          element: tooltip.trigger(h.button.id("theme-switcher")),
+          variant: "secondary",
+          props: {
+            disabled:
+              !options.theme.restored ||
+              Option.isNone(effectiveTheme(options.theme)),
+          },
+          onPress: options.onToggle,
+        })
+          .class("group size-11 min-h-11 px-0")
+          .children(
+            h.span.class("sr-only").children(ThemeLabel(h)),
+            h.span.class("grid").children(
+              h.span
+                .attr(themeTransition, "")
+                .class(
+                  iconMotion,
+                  "dark:-rotate-90 dark:scale-[.6] dark:opacity-0 dark:blur-[2px]",
+                )
+                .children(Icon(h, "light", "size-5")),
+              h.span
+                .attr(themeTransition, "")
+                .class(
+                  iconMotion,
+                  "rotate-90 scale-[.6] opacity-0 blur-[2px] dark:rotate-0 dark:scale-100 dark:opacity-100 dark:blur-none",
+                )
+                .children(Icon(h, "dark", "size-5")),
+            ),
+          ),
+        tooltip
+          .positioner(h.div)
+          .children(
+            tooltip
+              .popup(h.div)
+              .class(
+                "origin-(--transform-origin) rounded-lg bg-foreground px-3 py-1.5 text-sm font-medium text-background transition-[opacity,scale] duration-125 ease-out data-instant:duration-0 starting:scale-[.97] starting:opacity-0",
+              )
+              .children(ThemeLabel(h)),
+          ),
+      ),
+  });
 
 const NavLink = <M>(h: Html.H<M>, isCurrent: boolean) =>
   h.a
     .attr("aria-current", isCurrent ? "page" : undefined)
     .class(
-      "text-[15px] hover:text-foreground max-[620px]:text-sm",
-      isCurrent
-        ? "text-foreground underline underline-offset-4"
-        : "text-muted-foreground",
+      "flex min-h-11 items-center rounded-full px-3 text-[15px] max-[360px]:px-2 font-semibold underline-offset-[6px] tablet:px-4 tablet:text-base",
+      isCurrent ? "underline decoration-2" : "hover-fine:underline",
     );
 
 export const Header = <M>(
@@ -67,41 +97,42 @@ export const Header = <M>(
   options: {
     readonly route: AppRoute;
     readonly theme: ThemeState;
+    readonly themeHintOpen: boolean;
     readonly onToggleTheme: M;
+    readonly onThemeHint: (open: boolean) => M;
   },
 ) =>
   h.header
-    .class(
-      cn(
-        wrap,
-        "flex h-24 items-center justify-between gap-3 border-b border-border max-[620px]:h-[76px]",
-      ),
-    )
+    .class(wrap, "flex h-20 shrink-0 items-center justify-between gap-2")
     .children(
       h.a
         .attr("href", AppRoute.Home.href())
         .attr("aria-label", "ARCToolsBot home")
-        .class(
-          "flex items-center gap-2.5 text-2xl font-bold tracking-[-1px] max-[620px]:text-xl",
-        )
-        .children(BrandMark(h), "ARCToolsBot"),
-      h.div.class("flex items-center gap-5 max-[620px]:gap-3").children(
+        .class("flex min-h-11 shrink-0 items-center")
+        .children(BrandLogo(h)),
+      h.div.class("flex items-center gap-1 tablet:gap-2").children(
         h.nav
           .attr("aria-label", "Main navigation")
-          .class("flex items-center gap-[30px] text-[15px]")
+          .class("flex items-center")
           .children(
-            AppRoute.guards.Home(options.route)
-              ? NavLink(h, false)
-                  .attr("href", `${AppRoute.Home.href()}#commands`)
-                  .attr("rel", nativeNavigation)
-                  .children("Commands")
-              : NavLink(h, AppRoute.guards.Connect(options.route))
-                  .attr("href", AppRoute.Connect.href())
-                  .children("Connection status"),
+            NavLink(h, false)
+              .attr("href", `${AppRoute.Home.href()}#commands`)
+              .attr("rel", nativeNavigation)
+              .children("Commands"),
+            NavLink(h, AppRoute.guards.Connect(options.route))
+              .attr("href", AppRoute.Connect.href())
+              .children(
+                h.span(
+                  "Connection",
+                  h.span.class("max-tablet:sr-only").children(" status"),
+                ),
+              ),
           ),
         ThemeSwitcher(h, {
           theme: options.theme,
+          hintOpen: options.themeHintOpen,
           onToggle: options.onToggleTheme,
+          onHint: options.onThemeHint,
         }),
       ),
     );
