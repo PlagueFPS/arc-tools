@@ -22,34 +22,27 @@ export const channelRecovery = (
   return Effect.fnUntraced(function* () {
     const now = yield* Clock.currentTimeMillis;
 
-    if (
-      !(yield* store.shared(
-        (state) => state.nextRecoveryAt !== null && state.nextRecoveryAt <= now,
-      ))
-    )
-      return;
+    const { lifecycle } = yield* store.read;
 
-    const due = yield* store.update((state) =>
-      Arr.map(
-        Arr.filter(
-          Rec.toEntries(state.lifecycle),
-          (entry) =>
-            !!(
-              entry[1].kind === "installed" &&
-              entry[1].recovery &&
-              entry[1].recovery.due <= now
-            ),
-        ).sort(
-          (a, b) =>
-            (a[1].kind === "installed"
-              ? (a[1].recovery?.due ?? Infinity)
-              : Infinity) -
-            (b[1].kind === "installed"
-              ? (b[1].recovery?.due ?? Infinity)
-              : Infinity),
-        ),
-        ([id]) => id,
+    const due = Arr.map(
+      Arr.filter(
+        Rec.toEntries(lifecycle),
+        (entry) =>
+          !!(
+            entry[1].kind === "installed" &&
+            entry[1].recovery &&
+            entry[1].recovery.due <= now
+          ),
+      ).sort(
+        (a, b) =>
+          (a[1].kind === "installed"
+            ? (a[1].recovery?.due ?? Infinity)
+            : Infinity) -
+          (b[1].kind === "installed"
+            ? (b[1].recovery?.due ?? Infinity)
+            : Infinity),
       ),
+      ([id]) => id,
     );
 
     for (const id of due) {

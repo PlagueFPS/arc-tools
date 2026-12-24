@@ -3,7 +3,11 @@ import { expect } from "bun:test";
 
 import * as Test from "@alchemy.run/test/Bun";
 import { makeAccountStorage } from "@arctools/twitch/cloudflare";
-import { DispatchOutcome } from "@arctools/twitch/server";
+import {
+  BroadcasterId,
+  DispatchOutcome,
+  EnrollmentSession,
+} from "@arctools/twitch/server";
 import {
   AccountState,
   ChannelRecord,
@@ -256,7 +260,7 @@ test(
   "keyed reconstruction preserves every field, membership source, order and subscription map key without rewriting records",
   Effect.gen(function* () {
     const original = populated();
-    expect(yield* joinDirectory(splitAccount(original))).toEqual(original);
+    expect(joinDirectory(splitAccount(original))).toEqual(original);
     const memory = yield* keyedStorage();
     memory.restore(original);
     const before = structuredClone(memory.values);
@@ -288,60 +292,17 @@ test(
 );
 
 test(
-  "directory validation returns typed failures for conflicting membership positions and keys",
-  Effect.gen(function* () {
-    for (const collection of ["configured", "public"] satisfies Array<
-      "configured" | "public"
-    >) {
-      const positions = splitAccount(populated());
-      positions.channels = new Map(
-        Arr.map([...positions.channels], ([key, record]) => [
-          key,
-          {
-            ...record,
-            [collection]: Arr.map(record[collection], (entry) => ({
-              ...entry,
-              position: entry.position + 1,
-            })),
-          },
-        ]),
-      );
-      const positionError = yield* joinDirectory(positions).pipe(Effect.flip);
-      expect(positionError._tag).toBe("DirectoryValidationError");
-      expect(positionError.reason).toBe("positions");
-
-      const keys = splitAccount(populated());
-      keys.channels = new Map(
-        Arr.map([...keys.channels], ([key, record]) => [
-          key,
-          {
-            ...record,
-            [collection]: Arr.map(record[collection], (entry) => ({
-              ...entry,
-              member: { ...entry.member, id: "conflicting-id" },
-            })),
-          },
-        ]),
-      );
-      const keyError = yield* joinDirectory(keys).pipe(Effect.flip);
-      expect(keyError._tag).toBe("DirectoryValidationError");
-      expect(keyError.reason).toBe("key");
-    }
-  }),
-);
-
-test(
   "every bootstrap write and alarm rolls back and can retry after reopening",
   Effect.gen(function* () {
     const initialize = (store: Effect.Success<ReturnType<typeof open>>) =>
-      store.shared((state) => {
+      store.update((state) => {
         state.nextCredentialCheck = initial + 100;
       });
 
     const baseline = yield* keyedStorage();
     yield* initialize(yield* open(baseline.storage));
     const mutations = baseline.control.mutations;
-    expect(mutations).toBe(6);
+    expect(mutations).toBe(5);
 
     for (let failAt = 1; failAt <= mutations; failAt++) {
       const memory = yield* keyedStorage();
@@ -382,13 +343,10 @@ test(
       const memory = yield* keyedStorage();
       memory.values.set(key, { retained: "fact" });
       const before = structuredClone(memory.values);
-      expect(
-        Exit.isFailure(
-          yield* Effect.exit(
-            (yield* open(memory.storage)).shared(() => undefined),
-          ),
-        ),
-      ).toBe(true);
+      const store = yield* open(memory.storage);
+
+      for (const operation of [store.read, store.update(() => undefined)])
+        expect(Exit.isFailure(yield* Effect.exit(operation))).toBe(true);
       expect(memory.values).toEqual(before);
       expect(memory.control.mutations).toBe(0);
     }
@@ -432,16 +390,8 @@ test(
       memory.values.set("account:shared:v1", header);
       const before = structuredClone(memory.values);
       const store = yield* open(memory.storage);
-      const broadcaster = populated().channels[0];
 
-      if (!broadcaster) return yield* Effect.die("Missing broadcaster");
-
-      for (const operation of [
-        store.shared(() => undefined),
-        store.sendAttempt(() => undefined),
-        store.channelDispatch(broadcaster.id, () => undefined),
-        store.update(() => undefined),
-      ])
+      for (const operation of [store.read, store.update(() => undefined)])
         expect(Exit.isFailure(yield* Effect.exit(operation))).toBe(true);
       expect(memory.values).toEqual(before);
       expect(memory.control.mutations).toBe(0);
@@ -457,103 +407,142 @@ for (const path of [
   "unauthorized",
 ]) {
   test(
-    `same-revision ${path} dispatch never reads unrelated channel or directory blobs`,
+    `${path} dispatch reads nothing from storage and writes only what it changed`,
     Effect.gen(function* () {
       const h = yield* harness();
       yield* Effect.gen(function* () {
         h.control.appExpires = 7200;
         yield* h.authorize();
-        const token = yield* h.store.shared((state) => state.session);
+        const { session } = yield* h.store.read;
 
-        if (!token) return yield* Effect.die("Missing token");
+        if (!session) return yield* Effect.die("Missing token");
 
-        if (path === "refresh") h.time(token.expiresAt);
+        if (path === "refresh") h.time(session.expiresAt);
 
         if (path === "validation" || path === "failure")
-          h.time(token.validatedAt + 3_600_000);
+          h.time(session.validatedAt + 3_600_000);
 
         if (path === "failure") h.control.appClient = "wrong-client";
 
         if (path === "unauthorized")
           h.control.result = { kind: "unauthorized" };
-        h.memory.values.set("account:channel:v1/300", { corrupt: true });
-        h.memory.values.set("account:oauth:v1", { corrupt: true });
-        h.memory.values.set("account:enrollments:v1", { corrupt: true });
-        h.memory.values.set("account:tombstone:v1/unrelated", {
-          corrupt: true,
-        });
         h.memory.traces.length = 0;
         const outcome = yield* h.account.dispatch(h.send(`path-${path}`));
         expect(outcome.kind).toBe(
           path === "failure" || path === "unauthorized" ? "retryable" : "sent",
         );
-
-        const reads = Arr.map(
-          Arr.filter(h.memory.traces, (entry) => !!(entry.operation === "get")),
-          (entry) => entry.key,
-        );
-
         expect(
-          Arr.some(h.memory.traces, (entry) => !!(entry.operation === "list")),
-        ).toBe(false);
-        expect(
-          Arr.every(
-            reads,
-            (key) =>
-              !![
-                "account:shared:v1",
-                "account:attempts:v1",
-                "account:channel:v1/200",
-                "account:tombstone:v1/sub-200-1",
-              ].includes(key),
+          Arr.filter(
+            h.memory.traces,
+            (entry) =>
+              !["account:shared:v1", "account:attempts:v1", "alarm"].includes(
+                entry.key,
+              ),
           ),
-        ).toBe(true);
-        expect(reads.includes("account:channel:v1/200")).toBe(true);
+        ).toEqual([]);
+        expect(
+          Arr.some(h.memory.traces, (entry) => entry.operation === "list"),
+        ).toBe(false);
         expect(h.control.mints).toBe(path === "refresh" ? 2 : 1);
         expect(h.control.sends).toBe(path === "failure" ? 0 : 1);
-        expect(
-          Exit.isFailure(yield* Effect.exit(h.store.update(() => undefined))),
-        ).toBe(true);
-        expect(h.memory.values.get("account:channel:v1/300")).toEqual({
-          corrupt: true,
-        });
       }).pipe(Effect.provideService(Clock.Clock, h.clock));
     }),
   );
 }
 
 test(
-  "same-revision construction and credential alarms require shared state only",
+  "one activation loads the account once and reading it writes nothing",
   Effect.gen(function* () {
     const h = yield* harness();
     yield* Effect.gen(function* () {
       yield* h.authorize();
-      h.memory.values.set("account:channel:v1/300", { corrupt: true });
-      h.memory.values.set("account:attempts:v1", { corrupt: true });
-      h.memory.values.set("account:oauth:v1", { corrupt: true });
-      h.memory.values.set("account:enrollments:v1", { corrupt: true });
-      h.memory.traces.length = 0;
-      const reconstructed = yield* h.construct();
       h.time(initial + 1);
       h.consumeAlarm();
+      h.memory.traces.length = 0;
+      const reconstructed = yield* h.construct();
       yield* reconstructed.credentialAlarm;
-      expect(
-        Arr.every(
-          Arr.filter(h.memory.traces, (entry) => !!(entry.operation === "get")),
-          (entry) => !!["account:shared:v1"].includes(entry.key),
-        ),
-      ).toBe(true);
-      expect(
-        Arr.some(h.memory.traces, (entry) => !!(entry.operation === "list")),
-      ).toBe(false);
       expect(h.nativeAlarmAt()).toBeGreaterThan(initial + 1);
       expect(
-        Exit.isFailure(yield* Effect.exit(h.construct("changed-revision"))),
-      ).toBe(true);
-      expect(yield* h.store.shared((state) => state.revision)).toBe(
-        "revision-one",
-      );
+        Arr.filter(h.memory.traces, (entry) => entry.operation === "list"),
+      ).toHaveLength(1);
+      // A minute later the finished send is due for cleanup.
+      yield* h.account.dispatch(h.send("finished", "200", h.now() + 10_000));
+      h.time(h.now() + 60_000);
+      const before = structuredClone(h.memory.values);
+      h.memory.traces.length = 0;
+      expect((yield* reconstructed.service.status).attempts).toBe(0);
+      yield* reconstructed.enrollment
+        .status(EnrollmentSession.make(Str.repeat(64)("a")))
+        .pipe(Effect.exit);
+      expect(h.memory.traces).toEqual([]);
+      expect(h.memory.values).toEqual(before);
     }).pipe(Effect.provideService(Clock.Clock, h.clock));
+  }),
+);
+
+test(
+  "a failed write is forgotten and the next step continues from what is stored",
+  Effect.gen(function* () {
+    const memory = yield* keyedStorage();
+    memory.restore(populated());
+    const store = yield* open(memory.storage);
+    const saved = structuredClone(yield* store.read);
+    memory.control.failAt = memory.control.mutations + 1;
+    expect(
+      Exit.isFailure(
+        yield* Effect.exit(
+          store.update((state) => {
+            state.credentialFailures = 9;
+            delete state.subscriptions["200"];
+          }),
+        ),
+      ),
+    ).toBe(true);
+    expect(yield* store.read).toEqual(saved);
+
+    const thrown = store.update((state) => {
+      state.credentialFailures = 9;
+      state.grants["200"] = [];
+      throw new Error("Injected step failure");
+    });
+
+    expect(Exit.isFailure(yield* Effect.exit(thrown))).toBe(true);
+    expect(yield* store.read).toEqual(saved);
+    yield* store.update((state) => {
+      state.credentialFailures += 1;
+    });
+    const reopened = yield* open(memory.storage);
+    expect(yield* reopened.read).toEqual({
+      ...saved,
+      credentialFailures: saved.credentialFailures + 1,
+    });
+  }),
+);
+
+test(
+  "a left session moves from the enrollment table to its own record",
+  Effect.gen(function* () {
+    const memory = yield* keyedStorage();
+    const [pending] = populated().enrollments;
+
+    if (!pending) return yield* Effect.die("Missing enrollment");
+
+    const left = {
+      ...pending,
+      session: Str.repeat(64)("b"),
+      phase: { kind: "left", broadcasterId: "400", login: "public_second" },
+    };
+
+    memory.restore(populated());
+    memory.values.set("account:enrollments:v1", [pending, left]);
+    const store = yield* open(memory.storage);
+    yield* store.update(() => undefined);
+    expect(memory.values.get("account:enrollments:v1")).toEqual([pending]);
+    expect(memory.values.get(`account:left:v1/${left.session}`)).toEqual(left);
+    const reopened = yield* open(memory.storage);
+    expect((yield* reopened.read).enrollments).toEqual(
+      (yield* store.read).enrollments,
+    );
   }),
 );
 
@@ -603,7 +592,7 @@ test(
 );
 
 test(
-  "reconstructed interrupted sends and expired relevant tombstones keep unrelated records untouched",
+  "an interrupted send stays ambiguous after reconstruction and expired tombstones are dropped",
   Effect.gen(function* () {
     const h = yield* harness();
     yield* Effect.gen(function* () {
@@ -618,10 +607,6 @@ test(
           deleteDue: null,
         };
       });
-      h.memory.values.set("account:tombstone:v1/unrelated", {
-        until: initial,
-        reason: "revoked",
-      });
       h.control.sendGate = yield* Deferred.make<void>();
       h.control.sendStarted = yield* Deferred.make<void>();
       const input = h.send("interrupted-keyed");
@@ -632,23 +617,10 @@ test(
       expect(h.memory.values.has(`account:tombstone:v1/${proof.id}`)).toBe(
         false,
       );
-      expect(h.memory.values.has("account:tombstone:v1/unrelated")).toBe(true);
-      h.memory.values.set("account:channel:v1/300", { corrupt: true });
       const reconstructed = yield* h.construct();
-      h.memory.traces.length = 0;
       expect(yield* reconstructed.service.dispatch(input)).toEqual({
         kind: "ambiguous",
       });
-      expect(
-        Arr.every(
-          Arr.filter(h.memory.traces, (entry) => !!(entry.operation === "get")),
-          (entry) =>
-            !!["account:shared:v1", "account:attempts:v1"].includes(entry.key),
-        ),
-      ).toBe(true);
-      expect(
-        Arr.some(h.memory.traces, (entry) => !!(entry.operation === "list")),
-      ).toBe(false);
       yield* Deferred.succeed(h.control.sendGate, undefined);
       expect(yield* Fiber.join(sending)).toEqual({ kind: "ambiguous" });
       expect(h.control.sends).toBe(1);
@@ -728,16 +700,13 @@ test(
 );
 
 test(
-  "joined readers reject invalid membership positions and extra record facts without overwriting them",
+  "an unreadable channel record leaves every other channel working and stays stored until setup replaces it",
   Effect.gen(function* () {
-    for (const corruption of [
+    for (const corrupt of [
+      { corrupt: true },
+      "not a record",
       {
-        configured: [{ position: 1, member: { id: "200", login: "member" } }],
-        public: [],
-        subscription: null,
-      },
-      {
-        configured: [{ position: 0, member: { id: "300", login: "member" } }],
+        configured: [{ position: 1, member: { id: "999", login: "other" } }],
         public: [],
         subscription: null,
       },
@@ -748,44 +717,79 @@ test(
         discardedFact: "proof",
       },
     ]) {
-      const memory = yield* keyedStorage();
-      const store = yield* open(memory.storage);
-      yield* store.shared(() => undefined);
-      memory.values.set("account:channel:v1/200", corruption);
-      const before = structuredClone(memory.values);
-      expect(
-        Exit.isFailure(yield* Effect.exit(store.update(() => undefined))),
-      ).toBe(true);
-      expect(memory.values).toEqual(before);
+      const h = yield* harness();
+      yield* Effect.gen(function* () {
+        yield* h.authorize();
+        const healthy = h.snapshot().subscriptions["200"];
+
+        if (!healthy) return yield* Effect.die("Missing proof");
+        const key = "account:channel:v1/300";
+        h.memory.values.set(key, corrupt);
+        const { service, credentialAlarm } = yield* h.construct();
+
+        expect(
+          Arr.map((yield* service.status).channels, ({ id }) => String(id)),
+        ).toEqual(["200"]);
+        yield* service.observeSubscription({
+          ...healthy,
+          broadcasterId: BroadcasterId.make("200"),
+        });
+        expect((yield* service.dispatch(h.send("healthy"))).kind).toBe("sent");
+        h.time(initial + 1);
+        yield* credentialAlarm;
+        expect(h.memory.values.get(key)).toEqual(corrupt);
+
+        const repaired = yield* service.setup("operator");
+        expect(repaired.authorizations).toEqual([]);
+        expect(repaired.status.setup).toBe("ready");
+        expect(
+          Arr.map(repaired.status.channels, ({ id }) => String(id)),
+        ).toEqual(["200", "300"]);
+        expect(h.snapshot().subscriptions["200"]).toEqual(healthy);
+        expect(Schema.is(ChannelRecord)(h.memory.values.get(key))).toBeTrue();
+        h.time(initial + 2_000);
+        expect((yield* service.dispatch(h.send("repaired", "300"))).kind).toBe(
+          "sent",
+        );
+      }).pipe(Effect.provideService(Clock.Clock, h.clock));
     }
   }),
 );
 
 test(
-  "two broadcaster dispatches share reservations and keep original deadlines using their own record keys",
+  "unreadable tombstones and left sessions are set aside without losing the account",
+  Effect.gen(function* () {
+    const memory = yield* keyedStorage();
+    memory.restore(populated());
+    const before = yield* (yield* open(memory.storage)).read;
+    memory.values.set("account:tombstone:v1/broken", { corrupt: true });
+    memory.values.set("account:left:v1/broken", { corrupt: true });
+    memory.values.set("account:tombstone:v1/%E0%A4%A", { corrupt: true });
+    const stored = structuredClone(memory.values);
+    const store = yield* open(memory.storage);
+    expect(yield* store.read).toEqual(before);
+    yield* store.update(() => undefined);
+    expect(memory.values).toEqual(stored);
+  }),
+);
+
+test(
+  "two broadcaster dispatches share reservations and keep original deadlines",
   Effect.gen(function* () {
     const h = yield* harness();
     yield* Effect.gen(function* () {
       yield* h.authorize();
-      yield* h.store.shared((state) => {
+      yield* h.store.update((state) => {
         state.reservations = Array.from({ length: 19 }, () => ({
           channel: "other",
           at: initial,
         }));
       });
-      h.memory.traces.length = 0;
       expect(
         (yield* h.account.dispatch(
           h.send("last-allowance", "200", initial + 40_000),
         )).kind,
       ).toBe("sent");
-      expect(
-        Arr.some(
-          h.memory.traces,
-          (entry) => !!(entry.key === "account:channel:v1/300"),
-        ),
-      ).toBe(false);
-      h.memory.traces.length = 0;
       const input = h.send("other-waiting", "300", initial + 40_000);
       expect(yield* h.account.dispatch(input)).toEqual(
         yield* Schema.decodeEffect(DispatchOutcome)({
@@ -793,28 +797,15 @@ test(
           retryAt: initial + 30_000,
         }),
       );
-      expect(
-        Arr.some(
-          h.memory.traces,
-          (entry) => !!(entry.key === "account:channel:v1/200"),
-        ),
-      ).toBe(false);
-      expect(
-        Arr.some(h.memory.traces, (entry) => !!(entry.operation === "list")),
-      ).toBe(false);
 
-      const original = yield* h.store.sendAttempt(
-        (state) => state.attempts[input.attemptId],
-      );
+      const original = (yield* h.store.read).attempts[input.attemptId];
 
       expect(original?.deadline).toBe(input.deadline);
       const reconstructed = yield* h.construct();
       h.time(initial + 30_000);
       expect((yield* reconstructed.service.dispatch(input)).kind).toBe("sent");
 
-      const completed = yield* h.store.sendAttempt(
-        (state) => state.attempts[input.attemptId],
-      );
+      const completed = (yield* h.store.read).attempts[input.attemptId];
 
       expect(completed?.deadline).toBe(input.deadline);
       expect(completed?.retainUntil).toBe(original?.retainUntil);

@@ -177,11 +177,9 @@ export const setupOperation = (
 
         if (roles.length === 0) continue;
 
-        const needed = yield* store.update(
-          (state) => !granted(state, user.id, scopes),
-        );
+        const state = yield* store.read;
 
-        if (!needed) continue;
+        if (granted(state, user.id, scopes)) continue;
         const nonce = `${yield* secureRandomUUID}${yield* secureRandomUUID}`;
         const hash = yield* digest(nonce);
         states.push({
@@ -189,9 +187,7 @@ export const setupOperation = (
           operator,
           revision: config.revision,
           generation,
-          removalSequence: yield* store.update(
-            (state) => state.lifecycle[user.id]?.sequence ?? 0,
-          ),
+          removalSequence: state.lifecycle[user.id]?.sequence ?? 0,
           userId: user.id,
           login: user.login,
           roles,
@@ -254,28 +250,28 @@ export const setupOperation = (
       if (stored !== "stored") return yield* new AccountError({ code: stored });
 
       if (authorizations.length === 0 && config.webhookReady) {
+        const state = yield* store.read;
+
         yield* authenticated(
           reconcile(
             owner,
             session.token,
             sender.id,
-            yield* store.update((state) =>
-              Arr.map(
-                Arr.filter(
-                  desiredChannels(state, config.identity.senderKind),
-                  (channel) => {
-                    const decision = decideChannel(state, channel.id);
+            Arr.map(
+              Arr.filter(
+                desiredChannels(state, config.identity.senderKind),
+                (channel) => {
+                  const decision = decideChannel(state, channel.id);
 
-                    return (
-                      decision.kind === "pending" ||
-                      decision.kind === "ready" ||
-                      (decision.kind === "repair-required" &&
-                        granted(state, channel.id, broadcasterScopes))
-                    );
-                  },
-                ),
-                (channel) => channel.id,
+                  return (
+                    decision.kind === "pending" ||
+                    decision.kind === "ready" ||
+                    (decision.kind === "repair-required" &&
+                      granted(state, channel.id, broadcasterScopes))
+                  );
+                },
               ),
+              (channel) => channel.id,
             ),
             generation,
           ),

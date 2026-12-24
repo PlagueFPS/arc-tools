@@ -810,7 +810,7 @@ test(
         deleteDue: null,
       };
     });
-    yield* a.service.status;
+    yield* a.credentialAlarm;
     expect(f.snapshot().revoked).toEqual({});
     yield* a.service.observeSubscription(
       observation(a.config, "created-1", "enabled"),

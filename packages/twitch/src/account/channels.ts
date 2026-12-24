@@ -9,7 +9,6 @@ import {
 } from "./config.js";
 import {
   type AccountState,
-  type ChannelDispatchState,
   desiredChannels,
   isAuthorizationLoss,
   policy,
@@ -95,7 +94,7 @@ export const channelRules = (config: AccountConfig) => {
     record.callback === config.callback &&
     record.binding === config.subscriptionBinding;
 
-  const decideChannel = (state: ChannelDispatchState, id: string) => {
+  const decideChannel = (state: Readonly<AccountState>, id: string) => {
     const record = state.subscriptions[id];
 
     const confirmed =

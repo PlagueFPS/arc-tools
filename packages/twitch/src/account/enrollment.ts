@@ -44,104 +44,104 @@ export const enrollmentOperations = ({
 
     const now = yield* Clock.currentTimeMillis;
 
-    return yield* store.update((state): EnrollmentStatus => {
-      const entry = Arr.findFirst(
-        state.enrollments,
-        (entry) => !!(entry.session === valid),
-      );
+    const state = yield* store.read;
 
-      if (config.identity.senderKind !== "bot")
-        return { kind: "failed", reason: "unavailable" };
+    const entry = Arr.findFirst(
+      state.enrollments,
+      (entry) => !!(entry.session === valid),
+    );
 
-      if (Option.isNone(entry) || entry.value.expiresAt <= now)
-        return { kind: "failed", reason: "expired" };
+    if (config.identity.senderKind !== "bot")
+      return { kind: "failed", reason: "unavailable" };
 
-      if (entry.value.phase.kind === "left")
-        return state.lifecycle[entry.value.phase.broadcasterId]?.kind ===
-          "removed"
-          ? { kind: "left", login: entry.value.phase.login }
-          : { kind: "failed", reason: "expired" };
+    if (Option.isNone(entry) || entry.value.expiresAt <= now)
+      return { kind: "failed", reason: "expired" };
 
-      if (
-        !current(state) ||
-        entry.value.revision !== config.revision ||
-        (entry.value.phase.kind !== "member" &&
-          entry.value.generation !== state.authGeneration)
-      )
-        return { kind: "failed", reason: "authorization-required" };
+    if (entry.value.phase.kind === "left")
+      return state.lifecycle[entry.value.phase.broadcasterId]?.kind ===
+        "removed"
+        ? { kind: "left", login: entry.value.phase.login }
+        : { kind: "failed", reason: "expired" };
 
-      return Match.value(entry.value.phase).pipe(
-        Match.when(
-          { kind: "failed" },
-          (phase) => ({ kind: "failed", reason: phase.reason }) as const,
-        ),
-        Match.when({ kind: "pending" }, () => ({ kind: "pending" }) as const),
-        Match.when({ kind: "exchanging" }, (phase) =>
-          phase.lease.until > now
-            ? ({ kind: "pending" } as const)
-            : ({ kind: "failed", reason: "expired" } as const),
-        ),
-        Match.when({ kind: "member" }, (phase): EnrollmentStatus => {
-          const id = phase.broadcasterId;
+    if (
+      !current(state) ||
+      entry.value.revision !== config.revision ||
+      (entry.value.phase.kind !== "member" &&
+        entry.value.generation !== state.authGeneration)
+    )
+      return { kind: "failed", reason: "authorization-required" };
 
-          const member = Arr.findFirst(
-            desiredChannels(state, config.identity.senderKind),
-            (channel) => !!(channel.id === id),
-          );
+    return Match.value(entry.value.phase).pipe(
+      Match.when(
+        { kind: "failed" },
+        (phase) => ({ kind: "failed", reason: phase.reason }) as const,
+      ),
+      Match.when({ kind: "pending" }, () => ({ kind: "pending" }) as const),
+      Match.when({ kind: "exchanging" }, (phase) =>
+        phase.lease.until > now
+          ? ({ kind: "pending" } as const)
+          : ({ kind: "failed", reason: "expired" } as const),
+      ),
+      Match.when({ kind: "member" }, (phase): EnrollmentStatus => {
+        const id = phase.broadcasterId;
 
-          if (Option.isNone(member))
-            return { kind: "failed", reason: "authorization-required" };
+        const member = Arr.findFirst(
+          desiredChannels(state, config.identity.senderKind),
+          (channel) => !!(channel.id === id),
+        );
 
-          if (!state.sender)
-            return {
-              kind: "attention-required",
+        if (Option.isNone(member))
+          return { kind: "failed", reason: "authorization-required" };
+
+        if (!state.sender)
+          return {
+            kind: "attention-required",
+            login: member.value.login,
+            reason: "setup-required",
+          };
+
+        if (!granted(state, state.sender.id, senderScopes))
+          return {
+            kind: "attention-required",
+            login: member.value.login,
+            reason: "sender-authorization-required",
+          };
+
+        if (!granted(state, id, broadcasterScopes))
+          return {
+            kind: "attention-required",
+            login: member.value.login,
+            reason: "broadcaster-authorization-required",
+          };
+
+        if (!config.webhookReady)
+          return {
+            kind: "attention-required",
+            login: member.value.login,
+            reason: "ingress-required",
+          };
+
+        return Match.value(decideChannel(state, id)).pipe(
+          Match.when({ kind: "ready" }, (): EnrollmentStatus => ({
+            kind: "ready",
+            login: member.value.login,
+          })),
+          Match.when(
+            { kind: Match.is("pending", "repair-required") },
+            (): EnrollmentStatus => ({
+              kind: "recovering",
               login: member.value.login,
-              reason: "setup-required",
-            };
-
-          if (!granted(state, state.sender.id, senderScopes))
-            return {
-              kind: "attention-required",
-              login: member.value.login,
-              reason: "sender-authorization-required",
-            };
-
-          if (!granted(state, id, broadcasterScopes))
-            return {
-              kind: "attention-required",
-              login: member.value.login,
-              reason: "broadcaster-authorization-required",
-            };
-
-          if (!config.webhookReady)
-            return {
-              kind: "attention-required",
-              login: member.value.login,
-              reason: "ingress-required",
-            };
-
-          return Match.value(decideChannel(state, id)).pipe(
-            Match.when({ kind: "ready" }, (): EnrollmentStatus => ({
-              kind: "ready",
-              login: member.value.login,
-            })),
-            Match.when(
-              { kind: Match.is("pending", "repair-required") },
-              (): EnrollmentStatus => ({
-                kind: "recovering",
-                login: member.value.login,
-              }),
-            ),
-            Match.orElse((): EnrollmentStatus => ({
-              kind: "attention-required",
-              login: member.value.login,
-              reason: "setup-required",
-            })),
-          );
-        }),
-        Match.exhaustive,
-      );
-    });
+            }),
+          ),
+          Match.orElse((): EnrollmentStatus => ({
+            kind: "attention-required",
+            login: member.value.login,
+            reason: "setup-required",
+          })),
+        );
+      }),
+      Match.exhaustive,
+    );
   });
 
   const beginEnrollment = Effect.fnUntraced(function* (input: EnrollmentBegin) {
@@ -497,16 +497,16 @@ export const enrollmentOperations = ({
     const now = yield* Clock.currentTimeMillis;
     const clock = yield* Clock.Clock;
 
-    const id = yield* store.update((state) =>
-      Arr.findFirst(
-        state.enrollments,
-        (entry) => entry.session === session && entry.expiresAt > now,
-      ).pipe(
-        Option.flatMap((entry) =>
-          entry.phase.kind === "member" || entry.phase.kind === "left"
-            ? Option.some(entry.phase.broadcasterId)
-            : Option.none(),
-        ),
+    const { enrollments } = yield* store.read;
+
+    const id = Arr.findFirst(
+      enrollments,
+      (entry) => entry.session === session && entry.expiresAt > now,
+    ).pipe(
+      Option.flatMap((entry) =>
+        entry.phase.kind === "member" || entry.phase.kind === "left"
+          ? Option.some(entry.phase.broadcasterId)
+          : Option.none(),
       ),
     );
 

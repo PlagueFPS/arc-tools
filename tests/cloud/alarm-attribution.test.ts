@@ -172,7 +172,6 @@ const loopback = Effect.gen(function* () {
 
 const actor = Effect.fnUntraced(function* (url: string, start = initial) {
   const storage = yield* memory();
-  const store = yield* makeAccountStorage(storage);
   const realClock = yield* Clock.Clock;
   let time = start;
   let instance = "";
@@ -234,7 +233,7 @@ const actor = Effect.fnUntraced(function* (url: string, start = initial) {
         webhookReady: true,
         subscriptionBinding: "attribution",
       }).pipe(
-        Effect.provideService(AccountStore, store),
+        Effect.provideServiceEffect(AccountStore, makeAccountStorage(storage)),
         Effect.provideService(
           TwitchProvider,
           yield* observeValidations(providerFor, storage, instance),

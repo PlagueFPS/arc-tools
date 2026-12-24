@@ -84,7 +84,7 @@ test(
 
       yield* Deferred.await(h.control.sendStarted);
       expect(h.control.sends).toBe(1);
-      yield* h.store.shared((state) => {
+      yield* h.store.update((state) => {
         state.sweepAt = initial + 7_200_000;
       });
       h.time(initial + 3_600_000);
@@ -260,7 +260,7 @@ test(
 
       yield* Deferred.await(h.control.sendStarted);
       expect(h.control.sends).toBe(1);
-      yield* h.store.shared((state) => {
+      yield* h.store.update((state) => {
         state.sweepAt = initial + 7_200_000;
       });
       h.time(initial + 3_600_000);

@@ -56,15 +56,16 @@ export const reconcileSubscriptions = (
     const assertOwner = Effect.fnUntraced(function* () {
       const now = yield* Clock.currentTimeMillis;
 
-      const valid = yield* store.update((state) =>
-        ownsSetup(state, owner, generation, now),
-      );
+      const state = yield* store.read;
 
-      if (!valid) return yield* new AccountError({ code: "stale" });
-      const blocked = yield* store.shared((state) => state.apiBlockedUntil);
+      if (!ownsSetup(state, owner, generation, now))
+        return yield* new AccountError({ code: "stale" });
 
-      if (blocked > now)
-        return yield* new AccountError({ code: "provider", retryAt: blocked });
+      if (state.apiBlockedUntil > now)
+        return yield* new AccountError({
+          code: "provider",
+          retryAt: state.apiBlockedUntil,
+        });
     });
 
     const sameRemote = (
@@ -82,19 +83,19 @@ export const reconcileSubscriptions = (
     const retire = Effect.fnUntraced(function* (id: string) {
       const clock = yield* Clock.Clock;
 
-      const broadcaster = yield* store.update(
-        (state) =>
-          Option.getOrUndefined(
-            Arr.findFirst(
-              Rec.values(state.subscriptions),
-              (record) => !!(record.id === id),
-            ),
-          )?.broadcasterId ??
-          Option.getOrUndefined(
-            Arr.findFirst(remote, (record) => !!(record.id === id)),
-          )?.condition.broadcaster_user_id ??
-          id,
-      );
+      const { subscriptions } = yield* store.read;
+
+      const broadcaster =
+        Option.getOrUndefined(
+          Arr.findFirst(
+            Rec.values(subscriptions),
+            (record) => !!(record.id === id),
+          ),
+        )?.broadcasterId ??
+        Option.getOrUndefined(
+          Arr.findFirst(remote, (record) => !!(record.id === id)),
+        )?.condition.broadcaster_user_id ??
+        id;
 
       const retired = yield* gated(
         broadcaster,
@@ -134,18 +135,14 @@ export const reconcileSubscriptions = (
 
     yield* assertOwner();
 
-    const snapshot = yield* store.update((state) => ({
-      versions: lifecycleSnapshot(state),
-      channels: Rec.keys(state.lifecycle),
-    }));
-
-    const versions = snapshot.versions;
+    const { lifecycle } = yield* store.read;
+    const versions = lifecycleSnapshot({ lifecycle });
     const remote = yield* provider.list(token);
     const clock = yield* Clock.Clock;
 
     const cleanup = yield* gatedChannels(
       [
-        ...snapshot.channels,
+        ...Rec.keys(lifecycle),
         ...Arr.flatMap(remote, (record) =>
           record.condition.broadcaster_user_id
             ? [record.condition.broadcaster_user_id]
@@ -241,26 +238,22 @@ export const reconcileSubscriptions = (
     for (const channel of channels) {
       const now = yield* Clock.currentTimeMillis;
 
-      const action = yield* store.update((state) => {
-        if (!ownsSetup(state, owner, generation, now)) return "stale";
+      const state = yield* store.read;
 
-        if (
-          !state.sender ||
-          !granted(state, state.sender.id, senderScopes) ||
-          !granted(state, channel, broadcasterScopes) ||
-          !Arr.some(
-            desiredChannels(state, config.identity.senderKind),
-            (entry) => !!(entry.id === channel),
-          )
-        )
-          return "keep";
+      if (!ownsSetup(state, owner, generation, now))
+        return yield* new AccountError({ code: "stale" });
 
-        return decideChannel(state, channel).confirmed ? "keep" : "create";
-      });
-
-      if (action === "stale") return yield* new AccountError({ code: "stale" });
-
-      if (action === "keep") continue;
+      if (
+        !state.sender ||
+        !granted(state, state.sender.id, senderScopes) ||
+        !granted(state, channel, broadcasterScopes) ||
+        !Arr.some(
+          desiredChannels(state, config.identity.senderKind),
+          (entry) => !!(entry.id === channel),
+        ) ||
+        decideChannel(state, channel).confirmed
+      )
+        continue;
       yield* gated(
         channel,
         Effect.gen(function* () {

@@ -22,6 +22,7 @@ export {
   splitAccount,
   joinDirectory,
   AccountStore,
+  draft,
   emptyState,
   policy,
   desiredChannels,

@@ -14,7 +14,14 @@ import { AccountError, Dispatch, type DispatchOutcome } from "../contracts.js";
 import { Deadline } from "../schemas.js";
 import type { AccountContext } from "./context.js";
 import type { AppCredentials } from "./credentials.js";
-import { desiredChannels, policy, reclaimSend, reserveAt } from "./state.js";
+import {
+  type AccountState,
+  desiredChannels,
+  expireTombstones,
+  policy,
+  reclaimSend,
+  reserveAt,
+} from "./state.js";
 
 /**
  * Sends one chat message at most once. The attempt is recorded before the
@@ -29,6 +36,19 @@ export const dispatchOperation = (
 ) => {
   const { current, decideChannel } = rules;
   const { gated } = gates;
+
+  /** A command may only answer in the installation and subscription it came from. */
+  const acceptsSource = (state: AccountState, input: Dispatch) => {
+    const life = state.lifecycle[input.broadcasterId];
+
+    return (
+      life?.kind === "installed" &&
+      life.id === input.source.installationId &&
+      state.subscriptions[input.broadcasterId]?.id ===
+        input.source.subscriptionId &&
+      decideChannel(state, input.broadcasterId).kind === "ready"
+    );
+  };
 
   return Effect.fn("TwitchAccount.dispatch")(function* (
     input: Dispatch,
@@ -45,8 +65,9 @@ export const dispatchOperation = (
 
     const first = yield* Clock.currentTimeMillis;
 
-    const read = yield* store.sendAttempt((state) => {
+    const settled = yield* store.update((state) => {
       reclaimSend(state, first);
+      expireTombstones(state, first);
       const previous = state.attempts[valid.attemptId];
 
       if (previous?.kind === "sending" && !previous.source) {
@@ -90,49 +111,22 @@ export const dispatchOperation = (
       if (!current(state))
         return Option.some<DispatchOutcome>({ kind: "rejected" });
 
-      return Option.none<DispatchOutcome>();
+      if (acceptsSource(state, valid)) return Option.none<DispatchOutcome>();
+      state.attempts[valid.attemptId] = {
+        kind: "terminal",
+        channel: valid.broadcasterId,
+        source: valid.source,
+        fingerprint,
+        deadline: valid.deadline,
+        retainUntil: valid.deadline + policy.attemptGraceMs,
+        outcome: { kind: "rejected" },
+        privateCode: "unavailable",
+      };
+
+      return Option.some<DispatchOutcome>({ kind: "rejected" });
     });
 
-    if (Option.isSome(read)) return read.value;
-
-    const usable = yield* store.channelDispatch(
-      valid.broadcasterId,
-      (state) => {
-        for (const [id, entry] of Rec.toEntries(state.revoked))
-          if (entry.until <= first && entry.deleteDue === null)
-            delete state.revoked[id];
-        const life = state.lifecycle[valid.broadcasterId];
-
-        return (
-          life?.kind === "installed" &&
-          life.id === valid.source.installationId &&
-          state.subscriptions[valid.broadcasterId]?.id ===
-            valid.source.subscriptionId &&
-          decideChannel(state, valid.broadcasterId).kind === "ready"
-        );
-      },
-    );
-
-    if (!usable)
-      return yield* store.sendAttempt((state): DispatchOutcome => {
-        const prior = state.attempts[valid.attemptId];
-
-        if (prior?.kind === "sending") return { kind: "ambiguous" };
-
-        if (prior?.kind === "terminal") return prior.outcome;
-        state.attempts[valid.attemptId] = {
-          kind: "terminal",
-          channel: valid.broadcasterId,
-          source: valid.source,
-          fingerprint,
-          deadline: valid.deadline,
-          retainUntil: valid.deadline + policy.attemptGraceMs,
-          outcome: { kind: "rejected" },
-          privateCode: "unavailable",
-        };
-
-        return { kind: "rejected" };
-      });
+    if (Option.isSome(settled)) return settled.value;
 
     const session = yield* appToken().pipe(Effect.orElseSucceed(() => null));
 
@@ -150,81 +144,101 @@ export const dispatchOperation = (
         const now = yield* Clock.currentTimeMillis;
         const owner = yield* secureRandomUUID;
 
-        const claimed = yield* store.channelDispatch(
-          valid.broadcasterId,
-          (state) => {
-            reclaimSend(state, now);
+        const claimed = yield* store.update((state) => {
+          reclaimSend(state, now);
 
-            for (const [key, tombstone] of Rec.toEntries(state.revoked))
-              if (tombstone.until <= now && tombstone.deleteDue === null)
-                delete state.revoked[key];
-            const prior = state.attempts[valid.attemptId];
+          expireTombstones(state, now);
+          const prior = state.attempts[valid.attemptId];
 
-            if (prior && prior.fingerprint !== fingerprint)
+          if (prior && prior.fingerprint !== fingerprint)
+            return {
+              kind: "outcome",
+              outcome: { kind: "rejected" },
+            } as const;
+
+          const recorded = Match.value(prior).pipe(
+            Match.when(Predicate.isUndefined, () =>
+              Option.none<DispatchOutcome>(),
+            ),
+            Match.discriminatorsExhaustive("kind")({
+              terminal: (prior) => Option.some(prior.outcome),
+              sending: () =>
+                Option.some<DispatchOutcome>({ kind: "ambiguous" }),
+              waiting: () => Option.none<DispatchOutcome>(),
+            }),
+          );
+
+          if (Option.isSome(recorded))
+            return { kind: "outcome", outcome: recorded.value } as const;
+
+          if (now >= valid.deadline)
+            return { kind: "outcome", outcome: { kind: "expired" } } as const;
+          const retainUntil = valid.deadline + policy.attemptGraceMs;
+
+          if (!prior && Rec.keys(state.attempts).length >= policy.maxAttempts) {
+            const availableAt = Math.min(
+              ...Arr.map(
+                Rec.values(state.attempts),
+                (attempt) => attempt.retainUntil,
+              ),
+            );
+
+            if (availableAt < valid.deadline)
               return {
                 kind: "outcome",
-                outcome: { kind: "rejected" },
+                outcome: {
+                  kind: "retryable",
+                  retryAt: Deadline.make(availableAt),
+                },
               } as const;
 
-            const recorded = Match.value(prior).pipe(
-              Match.when(Predicate.isUndefined, () =>
-                Option.none<DispatchOutcome>(),
-              ),
-              Match.discriminatorsExhaustive("kind")({
-                terminal: (prior) => Option.some(prior.outcome),
-                sending: () =>
-                  Option.some<DispatchOutcome>({ kind: "ambiguous" }),
-                waiting: () => Option.none<DispatchOutcome>(),
-              }),
-            );
+            return { kind: "outcome", outcome: { kind: "expired" } } as const;
+          }
 
-            if (Option.isSome(recorded))
-              return { kind: "outcome", outcome: recorded.value } as const;
+          const channel = Arr.findFirst(
+            desiredChannels(state, config.identity.senderKind),
+            (channel) => !!(channel.id === valid.broadcasterId),
+          );
 
-            if (now >= valid.deadline)
-              return { kind: "outcome", outcome: { kind: "expired" } } as const;
-            const retainUntil = valid.deadline + policy.attemptGraceMs;
+          const sender = state.sender;
 
-            if (
-              !prior &&
-              Rec.keys(state.attempts).length >= policy.maxAttempts
-            ) {
-              const availableAt = Math.min(
-                ...Arr.map(
-                  Rec.values(state.attempts),
-                  (attempt) => attempt.retainUntil,
-                ),
-              );
+          if (
+            Option.isNone(channel) ||
+            !sender ||
+            !acceptsSource(state, valid)
+          ) {
+            state.attempts[valid.attemptId] = {
+              kind: "terminal",
+              channel: valid.broadcasterId,
+              source: valid.source,
+              fingerprint,
+              deadline: valid.deadline,
+              retainUntil,
+              outcome: { kind: "rejected" },
+              privateCode: "unavailable",
+            };
 
-              if (availableAt < valid.deadline)
-                return {
-                  kind: "outcome",
-                  outcome: {
-                    kind: "retryable",
-                    retryAt: Deadline.make(availableAt),
-                  },
-                } as const;
+            return {
+              kind: "outcome",
+              outcome: { kind: "rejected" },
+            } as const;
+          }
 
-              return { kind: "outcome", outcome: { kind: "expired" } } as const;
-            }
+          if (state.session?.generation !== session.generation) {
+            const retryAt = now + 100;
 
-            const channel = Arr.findFirst(
-              desiredChannels(state, config.identity.senderKind),
-              (channel) => !!(channel.id === valid.broadcasterId),
-            );
+            return {
+              kind: "outcome",
+              outcome: (retryAt < valid.deadline
+                ? { kind: "retryable", retryAt: Deadline.make(retryAt) }
+                : { kind: "expired" }) satisfies DispatchOutcome,
+            } as const;
+          }
 
-            const sender = state.sender;
-            const life = state.lifecycle[valid.broadcasterId];
+          const retryAt = reserveAt(state, channel.value.id, now);
 
-            if (
-              life?.kind !== "installed" ||
-              life.id !== valid.source.installationId ||
-              state.subscriptions[valid.broadcasterId]?.id !==
-                valid.source.subscriptionId ||
-              Option.isNone(channel) ||
-              !sender ||
-              decideChannel(state, channel.value.id).kind !== "ready"
-            ) {
+          if (retryAt > now) {
+            if (retryAt >= valid.deadline) {
               state.attempts[valid.attemptId] = {
                 kind: "terminal",
                 channel: valid.broadcasterId,
@@ -232,82 +246,49 @@ export const dispatchOperation = (
                 fingerprint,
                 deadline: valid.deadline,
                 retainUntil,
-                outcome: { kind: "rejected" },
-                privateCode: "unavailable",
+                outcome: { kind: "expired" },
+                privateCode: "rate-deadline",
               };
 
               return {
                 kind: "outcome",
-                outcome: { kind: "rejected" },
+                outcome: { kind: "expired" },
               } as const;
             }
 
-            if (state.session?.generation !== session.generation) {
-              const retryAt = now + 100;
-
-              return {
-                kind: "outcome",
-                outcome: (retryAt < valid.deadline
-                  ? { kind: "retryable", retryAt: Deadline.make(retryAt) }
-                  : { kind: "expired" }) satisfies DispatchOutcome,
-              } as const;
-            }
-
-            const retryAt = reserveAt(state, channel.value.id, now);
-
-            if (retryAt > now) {
-              if (retryAt >= valid.deadline) {
-                state.attempts[valid.attemptId] = {
-                  kind: "terminal",
-                  channel: valid.broadcasterId,
-                  source: valid.source,
-                  fingerprint,
-                  deadline: valid.deadline,
-                  retainUntil,
-                  outcome: { kind: "expired" },
-                  privateCode: "rate-deadline",
-                };
-
-                return {
-                  kind: "outcome",
-                  outcome: { kind: "expired" },
-                } as const;
-              }
-
-              state.attempts[valid.attemptId] = {
-                kind: "waiting",
-                channel: valid.broadcasterId,
-                source: valid.source,
-                fingerprint,
-                deadline: valid.deadline,
-                retainUntil,
-                retryAt,
-              };
-
-              return {
-                kind: "outcome",
-                outcome: { kind: "retryable", retryAt: Deadline.make(retryAt) },
-              } as const;
-            }
-
-            state.reservations = [
-              ...state.reservations,
-              { channel: channel.value.id, at: now },
-            ];
             state.attempts[valid.attemptId] = {
-              kind: "sending",
+              kind: "waiting",
               channel: valid.broadcasterId,
               source: valid.source,
               fingerprint,
               deadline: valid.deadline,
               retainUntil,
-              owner,
-              instance,
+              retryAt,
             };
 
-            return { kind: "send", sender: sender.id } as const;
-          },
-        );
+            return {
+              kind: "outcome",
+              outcome: { kind: "retryable", retryAt: Deadline.make(retryAt) },
+            } as const;
+          }
+
+          state.reservations = [
+            ...state.reservations,
+            { channel: channel.value.id, at: now },
+          ];
+          state.attempts[valid.attemptId] = {
+            kind: "sending",
+            channel: valid.broadcasterId,
+            source: valid.source,
+            fingerprint,
+            deadline: valid.deadline,
+            retainUntil,
+            owner,
+            instance,
+          };
+
+          return { kind: "send", sender: sender.id } as const;
+        });
 
         if (claimed.kind === "outcome") return claimed.outcome;
 
@@ -319,7 +300,7 @@ export const dispatchOperation = (
 
         const completed = yield* Clock.currentTimeMillis;
 
-        const outcome = yield* store.sendAttempt((state): DispatchOutcome => {
+        const outcome = yield* store.update((state): DispatchOutcome => {
           if (result.kind === "unauthorized")
             invalidateSession(state, session.generation);
 

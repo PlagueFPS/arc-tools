@@ -3,7 +3,7 @@
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each isolated test or fixture is an entry point that owns its injected layer scope. */
 import {
   type AccountStorage,
-  accountStorageLayer,
+  makeAccountStorage,
 } from "@arctools/twitch/cloudflare";
 import type { AccountIdentity } from "@arctools/twitch/server";
 import {
@@ -23,6 +23,7 @@ import {
   AccountStore,
   SharedAccount,
   ChannelRecord,
+  draft,
   splitAccount,
   nextAlarm,
 } from "@arctools/twitch/testing";
@@ -50,9 +51,7 @@ export const fixtureConfig = {
   twitchClientId: "fixture-twitch",
 } satisfies AccountIdentity;
 
-export const keyedStorage = Effect.fnUntraced(function* (
-  onRead: () => void = () => {},
-) {
+export const keyedStorage = Effect.fnUntraced(function* () {
   const values = new Map<string, unknown>();
   const traces: { operation: string; key: string }[] = [];
   const mutex = yield* Semaphore.make(1);
@@ -67,13 +66,6 @@ export const keyedStorage = Effect.fnUntraced(function* (
   };
 
   const storage: AccountStorage = {
-    get: (key) =>
-      Effect.sync(() => {
-        traces.push({ operation: "get", key });
-        onRead();
-
-        return structuredClone(values.get(key));
-      }),
     list: ({ prefix }) =>
       Effect.sync(() => {
         traces.push({ operation: "list", key: prefix });
@@ -186,17 +178,11 @@ export const harness = Effect.fnUntraced(function* (
 ) {
   const clock = yield* Clock.Clock;
   let time = initial;
-  let nextReadElapsedMs = 0;
+  let nextUpdateElapsedMs = 0;
 
-  const memory = yield* keyedStorage(() => {
-    time += nextReadElapsedMs;
-    nextReadElapsedMs = 0;
-  });
+  const memory = yield* keyedStorage();
 
-  const { storage } = memory;
-
-  const store = yield* AccountStore.pipe(
-    Effect.provide(accountStorageLayer(storage)),
+  const open = makeAccountStorage(memory.storage).pipe(
     Effect.provideService(RuntimeContext, {
       Type: "test",
       id: "account-storage",
@@ -205,6 +191,26 @@ export const harness = Effect.fnUntraced(function* (
       set: (key) => Effect.succeed(key),
     }),
   );
+
+  let opened = yield* open;
+
+  /** Starts from what is stored, as a new activation does. */
+  const reopen = open.pipe(
+    Effect.map((next) => {
+      opened = next;
+    }),
+  );
+
+  const store = AccountStore.of({
+    read: Effect.suspend(() => opened.read),
+    update: (f) =>
+      Effect.suspend(() => {
+        time += nextUpdateElapsedMs;
+        nextUpdateElapsedMs = 0;
+
+        return opened.update(f);
+      }),
+  });
 
   const noGate = (): Deferred.Deferred<void> | null => null;
 
@@ -474,14 +480,17 @@ export const harness = Effect.fnUntraced(function* (
   ) => {
     control.binding = subscriptionBinding;
 
-    return makeAccount({
-      identity: configuredIdentity,
-      webhookReady,
-      subscriptionBinding,
-      revision,
-      callback: `${webhookOrigin}/webhooks/twitch`,
-      redirect: `${oauthOrigin}/oauth/twitch/callback`,
-    }).pipe(
+    return reopen.pipe(
+      Effect.andThen(
+        makeAccount({
+          identity: configuredIdentity,
+          webhookReady,
+          subscriptionBinding,
+          revision,
+          callback: `${webhookOrigin}/webhooks/twitch`,
+          redirect: `${oauthOrigin}/oauth/twitch/callback`,
+        }),
+      ),
       Effect.provideService(AccountStore, store),
       Effect.provideService(TwitchProvider, provider),
     );
@@ -500,21 +509,23 @@ export const harness = Effect.fnUntraced(function* (
       time = value;
     },
     now: () => time,
-    delayNextReadBy: (elapsedMs: number) => {
-      nextReadElapsedMs = elapsedMs;
+    delayNextUpdateBy: (elapsedMs: number) => {
+      nextUpdateElapsedMs = elapsedMs;
     },
     store,
     memory,
-    snapshot: () =>
-      Effect.runSync(store.update((state) => structuredClone(state))),
+    snapshot: () => draft(structuredClone(Effect.runSync(store.read))),
     restoreRaw: (value: typeof AccountState.Encoded) => {
       memory.restore(
         Schema.decodeSync(AccountState, { onExcessProperty: "error" })(value),
       );
+      Effect.runSync(reopen);
     },
-    restore: memory.restore,
-    alarmAt: () =>
-      Effect.runSync(store.shared((state) => state.nextCredentialCheck)),
+    restore: (value: AccountState) => {
+      memory.restore(value);
+      Effect.runSync(reopen);
+    },
+    alarmAt: () => Effect.runSync(store.read).nextCredentialCheck,
     nativeAlarmAt: memory.alarm,
     consumeAlarm: memory.consumeAlarm,
     authorize: Effect.fnUntraced(function* (

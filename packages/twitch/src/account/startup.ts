@@ -85,11 +85,9 @@ export const prepareState = Effect.fnUntraced(function* (
   const { config, store, rules } = context;
   const { current, revokeSubscription } = rules;
 
-  const applied = yield* store.shared(
-    (state) => current(state) && state.clientId !== null,
-  );
+  const stored = yield* store.read;
 
-  if (!applied) {
+  if (!current(stored) || stored.clientId === null) {
     const now = yield* Clock.currentTimeMillis;
     yield* store.update((state) => {
       if (!current(state)) applyConfiguration(context, state, now);
@@ -99,7 +97,7 @@ export const prepareState = Effect.fnUntraced(function* (
 
   const startedMigrationAt = yield* Clock.currentTimeMillis;
 
-  if ((yield* store.shared((state) => state.lifecycleVersion)) < 1)
+  if ((yield* store.read).lifecycleVersion < 1)
     yield* store.update((state) => {
       state.lifecycleVersion = 1;
 
