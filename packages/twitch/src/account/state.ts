@@ -336,17 +336,8 @@ export function splitAccount(state: AccountState) {
 
 export type AccountDirectory = ReturnType<typeof splitAccount>;
 
-export class DirectoryValidationError extends Schema.TaggedError<
-  DirectoryValidationError,
-  { readonly brand: unique symbol }
->()("DirectoryValidationError", {
-  reason: Schema.Literals(["positions", "key"]),
-  message: Schema.String,
-}) {}
-
-export const joinDirectory = Effect.fnUntraced(function* (
-  directory: AccountDirectory,
-): Effect.fn.Return<AccountState, DirectoryValidationError> {
+/** Rebuilds the account. A position only orders members, so a missing record leaves a harmless gap. */
+export const joinDirectory = (directory: AccountDirectory): AccountState => {
   const configured = Arr.flatMap(
     [...directory.channels.values()],
     (record) => record.configured,
@@ -356,25 +347,6 @@ export const joinDirectory = Effect.fnUntraced(function* (
     [...directory.channels.values()],
     (record) => record.public,
   ).sort((a, b) => a.position - b.position);
-
-  for (const entries of [configured, members])
-    if (Arr.some(entries, (entry, index) => !!(entry.position !== index)))
-      return yield* new DirectoryValidationError({
-        reason: "positions",
-        message: "Conflicting channel membership positions",
-      });
-
-  for (const [key, record] of directory.channels)
-    if (
-      Arr.some(
-        [...record.configured, ...record.public],
-        (entry) => !!(entry.member.id !== key),
-      )
-    )
-      return yield* new DirectoryValidationError({
-        reason: "key",
-        message: "Conflicting channel membership key",
-      });
 
   return {
     ...directory.shared,
@@ -395,7 +367,7 @@ export const joinDirectory = Effect.fnUntraced(function* (
     attempts: directory.attempts,
     enrollments: directory.enrollments,
   };
-});
+};
 
 export const emptyState = (revision: string): AccountState => ({
   revision,

@@ -90,23 +90,44 @@ const parseRecord = <A, I>(
     stored.get(key),
   ).pipe(Effect.orDie);
 
-/** Reads the records of one collection. The rest of each key is its ID. */
+/**
+ * Reads the records of one collection, whose keys end in an ID. A record that
+ * cannot be read is reported and left out, so it only affects the channel it
+ * belongs to. It stays stored until a new record for that ID replaces it.
+ */
 const parseCollection = <A, I>(
   stored: StoredRecords,
   prefix: string,
   schema: Schema.Codec<A, I>,
+  belongs: (value: A, id: string) => boolean = () => true,
 ) =>
   Effect.forEach(
     Arr.filter([...stored.keys()], (key) => Str.startsWith(prefix)(key)),
-    Effect.fnUntraced(function* (key) {
-      const id = decodeURIComponent(Str.slice(prefix.length)(key));
+    (key) =>
+      Effect.gen(function* () {
+        const id = decodeURIComponent(Str.slice(prefix.length)(key));
 
-      if (key !== prefix + encodeURIComponent(id))
-        return yield* Effect.die("Noncanonical account record key");
+        if (key !== prefix + encodeURIComponent(id))
+          return yield* Effect.die("Noncanonical account record key");
+        const value = yield* parseRecord(stored, key, schema);
 
-      return { key, id, value: yield* parseRecord(stored, key, schema) };
-    }),
-  );
+        if (!belongs(value, id))
+          return yield* Effect.die("Account record under another key");
+
+        return { key, id, value };
+      }).pipe(
+        Effect.asSome,
+        Effect.catchDefect(() =>
+          Effect.logError("Account record could not be read").pipe(
+            Effect.annotateLogs({
+              // A left session is a credential digest, so its key stays out of the logs.
+              record: prefix === accountPrefixes.left ? prefix : key,
+            }),
+            Effect.as(Option.none()),
+          ),
+        ),
+      ),
+  ).pipe(Effect.map(Arr.getSomes));
 
 const loadAccount = Effect.fnUntraced(function* (
   storage: Pick<AccountStorage, "list">,
@@ -141,6 +162,8 @@ const loadAccount = Effect.fnUntraced(function* (
     stored,
     accountPrefixes.channel,
     ChannelRecord,
+    ({ configured, public: members }, id) =>
+      Arr.every([...configured, ...members], ({ member }) => member.id === id),
   );
 
   const tombstones = yield* parseCollection(
@@ -153,17 +176,10 @@ const loadAccount = Effect.fnUntraced(function* (
     stored,
     accountPrefixes.left,
     enrollments.value,
+    ({ session, phase }, id) => session === id && phase.kind === "left",
   );
 
-  if (
-    Arr.some(
-      left,
-      ({ id, value }) => value.session !== id || value.phase.kind !== "left",
-    )
-  )
-    return yield* Effect.die("Invalid left replay key");
-
-  const state = yield* joinDirectory({
+  const state = joinDirectory({
     ...single,
     channels: new Map(Arr.map(channels, ({ id, value }) => [id, value])),
     revoked: Rec.fromEntries(
@@ -173,7 +189,7 @@ const loadAccount = Effect.fnUntraced(function* (
       ...single.enrollments,
       ...Arr.map(left, ({ value }) => value),
     ],
-  }).pipe(Effect.orDie);
+  });
 
   return {
     state,

@@ -3,7 +3,11 @@ import { expect } from "bun:test";
 
 import * as Test from "@alchemy.run/test/Bun";
 import { makeAccountStorage } from "@arctools/twitch/cloudflare";
-import { DispatchOutcome, EnrollmentSession } from "@arctools/twitch/server";
+import {
+  BroadcasterId,
+  DispatchOutcome,
+  EnrollmentSession,
+} from "@arctools/twitch/server";
 import {
   AccountState,
   ChannelRecord,
@@ -256,7 +260,7 @@ test(
   "keyed reconstruction preserves every field, membership source, order and subscription map key without rewriting records",
   Effect.gen(function* () {
     const original = populated();
-    expect(yield* joinDirectory(splitAccount(original))).toEqual(original);
+    expect(joinDirectory(splitAccount(original))).toEqual(original);
     const memory = yield* keyedStorage();
     memory.restore(original);
     const before = structuredClone(memory.values);
@@ -284,49 +288,6 @@ test(
     expect(
       Arr.some(memory.traces, (entry) => !!(entry.key === "account:v1")),
     ).toBe(false);
-  }),
-);
-
-test(
-  "directory validation returns typed failures for conflicting membership positions and keys",
-  Effect.gen(function* () {
-    for (const collection of ["configured", "public"] satisfies Array<
-      "configured" | "public"
-    >) {
-      const positions = splitAccount(populated());
-      positions.channels = new Map(
-        Arr.map([...positions.channels], ([key, record]) => [
-          key,
-          {
-            ...record,
-            [collection]: Arr.map(record[collection], (entry) => ({
-              ...entry,
-              position: entry.position + 1,
-            })),
-          },
-        ]),
-      );
-      const positionError = yield* joinDirectory(positions).pipe(Effect.flip);
-      expect(positionError._tag).toBe("DirectoryValidationError");
-      expect(positionError.reason).toBe("positions");
-
-      const keys = splitAccount(populated());
-      keys.channels = new Map(
-        Arr.map([...keys.channels], ([key, record]) => [
-          key,
-          {
-            ...record,
-            [collection]: Arr.map(record[collection], (entry) => ({
-              ...entry,
-              member: { ...entry.member, id: "conflicting-id" },
-            })),
-          },
-        ]),
-      );
-      const keyError = yield* joinDirectory(keys).pipe(Effect.flip);
-      expect(keyError._tag).toBe("DirectoryValidationError");
-      expect(keyError.reason).toBe("key");
-    }
   }),
 );
 
@@ -739,16 +700,13 @@ test(
 );
 
 test(
-  "joined readers reject invalid membership positions and extra record facts without overwriting them",
+  "an unreadable channel record leaves every other channel working and stays stored until setup replaces it",
   Effect.gen(function* () {
-    for (const corruption of [
+    for (const corrupt of [
+      { corrupt: true },
+      "not a record",
       {
-        configured: [{ position: 1, member: { id: "200", login: "member" } }],
-        public: [],
-        subscription: null,
-      },
-      {
-        configured: [{ position: 0, member: { id: "300", login: "member" } }],
+        configured: [{ position: 1, member: { id: "999", login: "other" } }],
         public: [],
         subscription: null,
       },
@@ -759,16 +717,59 @@ test(
         discardedFact: "proof",
       },
     ]) {
-      const memory = yield* keyedStorage();
-      yield* (yield* open(memory.storage)).update(() => undefined);
-      memory.values.set("account:channel:v1/200", corruption);
-      const before = structuredClone(memory.values);
-      const store = yield* open(memory.storage);
-      expect(
-        Exit.isFailure(yield* Effect.exit(store.update(() => undefined))),
-      ).toBe(true);
-      expect(memory.values).toEqual(before);
+      const h = yield* harness();
+      yield* Effect.gen(function* () {
+        yield* h.authorize();
+        const healthy = h.snapshot().subscriptions["200"];
+
+        if (!healthy) return yield* Effect.die("Missing proof");
+        const key = "account:channel:v1/300";
+        h.memory.values.set(key, corrupt);
+        const { service, credentialAlarm } = yield* h.construct();
+
+        expect(
+          Arr.map((yield* service.status).channels, ({ id }) => String(id)),
+        ).toEqual(["200"]);
+        yield* service.observeSubscription({
+          ...healthy,
+          broadcasterId: BroadcasterId.make("200"),
+        });
+        expect((yield* service.dispatch(h.send("healthy"))).kind).toBe("sent");
+        h.time(initial + 1);
+        yield* credentialAlarm;
+        expect(h.memory.values.get(key)).toEqual(corrupt);
+
+        const repaired = yield* service.setup("operator");
+        expect(repaired.authorizations).toEqual([]);
+        expect(repaired.status.setup).toBe("ready");
+        expect(
+          Arr.map(repaired.status.channels, ({ id }) => String(id)),
+        ).toEqual(["200", "300"]);
+        expect(h.snapshot().subscriptions["200"]).toEqual(healthy);
+        expect(Schema.is(ChannelRecord)(h.memory.values.get(key))).toBeTrue();
+        h.time(initial + 2_000);
+        expect((yield* service.dispatch(h.send("repaired", "300"))).kind).toBe(
+          "sent",
+        );
+      }).pipe(Effect.provideService(Clock.Clock, h.clock));
     }
+  }),
+);
+
+test(
+  "unreadable tombstones and left sessions are set aside without losing the account",
+  Effect.gen(function* () {
+    const memory = yield* keyedStorage();
+    memory.restore(populated());
+    const before = yield* (yield* open(memory.storage)).read;
+    memory.values.set("account:tombstone:v1/broken", { corrupt: true });
+    memory.values.set("account:left:v1/broken", { corrupt: true });
+    memory.values.set("account:tombstone:v1/%E0%A4%A", { corrupt: true });
+    const stored = structuredClone(memory.values);
+    const store = yield* open(memory.storage);
+    expect(yield* store.read).toEqual(before);
+    yield* store.update(() => undefined);
+    expect(memory.values).toEqual(stored);
   }),
 );
 
