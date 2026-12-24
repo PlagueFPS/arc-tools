@@ -17,15 +17,17 @@ export const craftHandler = Effect.fn("Command.craftHandler")(
       return yield* Effect.succeed(`[Warn] No such item: ${search}`);
     }
 
-    if (
-      Option.isNone(item.value.workbench) ||
-      Option.isNone(item.value.components)
-    ) {
+    const required = Option.filter(
+      item.value.components,
+      Arr.isReadonlyArrayNonEmpty,
+    );
+
+    if (Option.isNone(item.value.workbench) || Option.isNone(required)) {
       return yield* Effect.succeed(`${item.value.name} cannot be crafted.`);
     }
 
     const components = pipe(
-      item.value.components.value,
+      required.value,
       Arr.map(
         (component) => `${component.component.name} (x${component.quantity})`,
       ),

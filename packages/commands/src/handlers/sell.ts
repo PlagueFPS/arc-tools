@@ -17,8 +17,12 @@ export const sellHandler = Effect.fn("Command.sellHandler")(
       return yield* Effect.succeed(`[Warn] No such item: ${search}`);
     }
 
+    if (Option.isNone(item.value.value)) {
+      return yield* Effect.succeed(`${item.value.name} cannot be sold.`);
+    }
+
     return yield* Effect.succeed(
-      `${item.value.name} can be sold for ${item.value.value} coins each`,
+      `${item.value.name} can be sold for ${item.value.value.value} coins each`,
     );
   },
   (self) => Effect.mapError(self, (cause) => new CommandError({ cause })),

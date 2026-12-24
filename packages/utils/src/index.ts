@@ -35,6 +35,10 @@ export const formatMinutes = (ms: number): string => {
 export const normalize = (s: string) =>
   pipe(s, Str.toLowerCase, Str.replace(/\s/g, ""));
 
+/** Normalize for a remote text search, which matches the words as written: lowercase, single spaces */
+export const searchText = (s: string) =>
+  pipe(s, Str.toLowerCase, Str.trim, Str.replace(/\s+/g, " "));
+
 /** Transforms a string into a slug: lowercase, no spaces, hyphens instead of spaces */
 export const slugify = (s: string) =>
   pipe(

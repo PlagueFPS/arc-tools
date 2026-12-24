@@ -1,5 +1,5 @@
 import { fetchArc } from "@arctools/arc-data";
-import { normalize } from "@arctools/utils";
+import { searchText } from "@arctools/utils";
 import { pipe, Effect, Option, Array as Arr, String as Str } from "effect";
 
 import { CommandError } from "../lib/command-error.js";
@@ -17,7 +17,7 @@ export const lootHandler = Effect.fn("Command.lootHandler")(
     const arc = yield* Effect.filterOrElse(
       fetchArc({ id: potentialId }),
       (result) => Option.isSome(result),
-      () => fetchArc({ search: normalize(query) }),
+      () => fetchArc({ search: searchText(query) }),
     );
 
     if (Option.isNone(arc))

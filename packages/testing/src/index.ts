@@ -26,7 +26,7 @@ export interface MockTraders {
 export interface MockItem {
   id: string;
   name: string;
-  value: number;
+  value?: number | null;
   workbench?: string | null;
   loot_area?: string | null;
   components?: Array<{
@@ -129,17 +129,10 @@ export function createMockHttpClientLayer(mock: MockData) {
               (i) => !!(Str.toLowerCase(i.id) === Str.toLowerCase(id)),
             );
           } else if (search) {
-            const norm = pipe(search, Str.toLowerCase, Str.replace(/\s/g, ""));
+            const text = Str.toLowerCase(search);
 
-            matched = Arr.filter(
-              items,
-              (i: MockItem) =>
-                !!pipe(
-                  i.name,
-                  Str.toLowerCase,
-                  Str.replace(/\s/g, ""),
-                  Str.includes(norm),
-                ),
+            matched = Arr.filter(items, (i: MockItem) =>
+              pipe(i.name, Str.toLowerCase, Str.includes(text)),
             );
           }
 
@@ -169,17 +162,10 @@ export function createMockHttpClientLayer(mock: MockData) {
               (a) => !!(Str.toLowerCase(a.id) === Str.toLowerCase(id)),
             );
           } else if (search) {
-            const norm = pipe(search, Str.toLowerCase, Str.replace(/\s/g, ""));
+            const text = Str.toLowerCase(search);
 
-            matched = Arr.filter(
-              arcs,
-              (a: MockArc) =>
-                !!pipe(
-                  a.name,
-                  Str.toLowerCase,
-                  Str.replace(/\s/g, ""),
-                  Str.includes(norm),
-                ),
+            matched = Arr.filter(arcs, (a: MockArc) =>
+              pipe(a.name, Str.toLowerCase, Str.includes(text)),
             );
           }
 

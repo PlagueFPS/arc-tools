@@ -6,6 +6,7 @@ import {
   formatMinutes,
   normalize,
   parseMessageParams,
+  searchText,
   slugify,
   sortByDesc,
 } from "../src/index.js";
@@ -87,6 +88,12 @@ describe("normalize", () => {
 
   it("handles empty string", () => {
     expect(normalize("")).toBe("");
+  });
+});
+
+describe("searchText", () => {
+  it("keeps one space between words", () => {
+    expect(searchText("  Heavy   Gun ")).toBe("heavy gun");
   });
 });
 
