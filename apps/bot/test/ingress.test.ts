@@ -129,12 +129,17 @@ const fixture = Effect.fnUntraced(function* (
       }).pipe(
         Effect.andThen(options.observation?.(input) ?? Effect.void),
         Effect.as(
-          options.source === "pending"
-            ? null
-            : {
-                installationId: InstallationId.make("fixture-install"),
-                subscriptionId: input.id,
-              },
+          input.broadcasterId !== "200" || input.senderId !== "100"
+            ? ({ kind: "unknown" } as const)
+            : options.source === "pending"
+              ? ({ kind: "observed" } as const)
+              : ({
+                  kind: "ready",
+                  source: {
+                    installationId: InstallationId.make("fixture-install"),
+                    subscriptionId: input.id,
+                  },
+                } as const),
         ),
       ),
   };
@@ -464,7 +469,7 @@ describe("signed HttpApi ingress", () => {
             "twitch-eventsub-message-type": type,
           })).status,
         ).toBe(400);
-      expect(f.reads()).toBe(3);
+      expect(f.reads()).toBe(0);
       expect(f.observations).toEqual([]);
       expect(f.admissions).toEqual([]);
     }),
@@ -488,7 +493,7 @@ describe("signed HttpApi ingress", () => {
           },
         ]);
         expect(f.observations).toHaveLength(2);
-        expect(f.reads()).toBe(2);
+        expect(f.reads()).toBe(0);
         expect(parseTwitchCommand("ordinary chat")).toEqual(Option.none());
         expect(parseTwitchCommand("!unknown")).toEqual(Option.none());
         expect(parseTwitchCommand(`!sell ${Str.repeat(257)("x")}`)).toEqual(
@@ -582,6 +587,74 @@ describe("signed HttpApi ingress", () => {
           },
         ])
           expect((yield* f.twitch(value)).status).toBe(400);
+        expect(f.admissions).toEqual([]);
+      }),
+    ),
+  );
+  test(
+    "each delivery asks the account once and an unknown channel is refused",
+    Effect.scoped(
+      Effect.gen(function* () {
+        const f = yield* fixture();
+        const event = twitchEvent("message", "!sell sensors");
+
+        expect((yield* f.twitch(event)).status).toBe(204);
+        expect(f.observations).toHaveLength(1);
+        expect(f.reads()).toBe(0);
+        expect(f.admissions).toHaveLength(1);
+
+        const unknown = {
+          ...event.subscription,
+          condition: { broadcaster_user_id: "999", user_id: "100" },
+        };
+
+        const challenge = yield* f.twitch(
+          {
+            subscription: {
+              ...unknown,
+              status: "webhook_callback_verification_pending",
+            },
+            challenge: "never-answered",
+          },
+          f.receivedAt,
+          "webhook_callback_verification",
+        );
+
+        expect(challenge.status).toBe(400);
+        expect(yield* Effect.promise(() => challenge.text())).not.toContain(
+          "never-answered",
+        );
+        expect(
+          (yield* f.twitch({
+            subscription: unknown,
+            event: { ...event.event, broadcaster_user_id: "999" },
+          })).status,
+        ).toBe(400);
+        expect(
+          (yield* f.twitch({
+            ...event,
+            subscription: {
+              ...event.subscription,
+              condition: { broadcaster_user_id: "200", user_id: "999" },
+            },
+          })).status,
+        ).toBe(400);
+        expect(f.observations).toHaveLength(4);
+        expect(f.reads()).toBe(0);
+        expect(f.admissions).toHaveLength(1);
+      }),
+    ),
+  );
+  test(
+    "a delivery the account cannot judge yet is retried by Twitch",
+    Effect.scoped(
+      Effect.gen(function* () {
+        const f = yield* fixture({
+          observation: () => new AccountError({ code: "stale" }),
+        });
+
+        const event = twitchEvent("message", "!sell sensors");
+        expect((yield* f.twitch(event)).status).toBe(503);
         expect(f.admissions).toEqual([]);
       }),
     ),

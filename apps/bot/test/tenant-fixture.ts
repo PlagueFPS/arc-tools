@@ -87,7 +87,7 @@ export const tenantFixture = Effect.fnUntraced(function* () {
     setup: () => new AccountError({ code: "configuration" }),
     completeOAuth: () => new AccountError({ code: "configuration" }),
     status: new AccountError({ code: "configuration" }),
-    observeSubscription: () => Effect.succeed(null),
+    observeSubscription: () => Effect.succeed({ kind: "observed" }),
   };
 
   const open = TenantStore.pipe(

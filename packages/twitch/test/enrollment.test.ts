@@ -765,7 +765,10 @@ test(
             ...observation,
             broadcasterLogin,
           }),
-        ).toMatchObject({ subscriptionId: record.id });
+        ).toMatchObject({
+          kind: "ready",
+          source: { subscriptionId: record.id },
+        });
         yield* h.account.observeSubscription(observation);
         expect(
           (yield* h.account.dispatch(h.send(`renamed-${id}`, id))).kind,

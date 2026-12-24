@@ -178,12 +178,12 @@ export function registerTenantTests({
       ),
     );
 
-    if (!source.value)
+    if (source.value.kind !== "ready")
       return yield* Effect.die(
         "Native Tenant admission requires exact owned enabled proof",
       );
 
-    return { ...baseReceipt(id, receivedAt), source: source.value };
+    return { ...baseReceipt(id, receivedAt), source: source.value.source };
   });
 
   const signedDiscord = Effect.fnUntraced(function* (
