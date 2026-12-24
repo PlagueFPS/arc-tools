@@ -1,6 +1,11 @@
 import { CommandExecution } from "@arctools/commands/schemas";
-import { BroadcasterId, ChatSource, ReplyId } from "@arctools/twitch/server";
-import { Context, type Effect, Schema } from "effect";
+import {
+  BroadcasterId,
+  ChatSource,
+  Deadline,
+  ReplyId,
+} from "@arctools/twitch/server";
+import { Context, type Effect, Predicate, Schema } from "effect";
 
 import { GuildId, WorkId } from "../contracts.js";
 import type { DiscordResponse } from "../presentation.js";
@@ -32,6 +37,26 @@ export type TwitchReceipt = typeof TwitchReceipt.Type;
 export const DiscordReceipt = Schema.Struct({ ...receipt, guildId: GuildId });
 
 export type DiscordReceipt = typeof DiscordReceipt.Type;
+
+type Receipt = TwitchReceipt | DiscordReceipt;
+
+const isTwitch = (receipt: Receipt): receipt is TwitchReceipt =>
+  Predicate.hasProperty(receipt, "broadcasterId");
+
+/** The Durable Object that owns this command: one per Twitch channel or Discord server. */
+export const tenantName = (receipt: Receipt) =>
+  isTwitch(receipt)
+    ? `twitch:${receipt.broadcasterId}`
+    : `discord:${receipt.guildId}`;
+
+/** How long a command may take. Discord drops an interaction not answered in three seconds. */
+const replyMs = { twitch: 10_000, discord: 3_000 } as const;
+
+/** When the reply to this command stops being useful. */
+export const replyDeadline = (receipt: Receipt) =>
+  Deadline.make(
+    receipt.receivedAt + (isTwitch(receipt) ? replyMs.twitch : replyMs.discord),
+  );
 
 export const Admission = Schema.Struct({
   kind: Schema.Literals(["accepted", "duplicate"]),

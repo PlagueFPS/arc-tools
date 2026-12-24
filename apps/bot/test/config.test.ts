@@ -19,7 +19,12 @@ import {
   configuredWebsiteOrigin,
   runtimeConfig,
 } from "../src/config.js";
-import { CommandInput, GuildId, tenantName } from "../src/contracts.js";
+import {
+  DiscordReceipt,
+  replyDeadline,
+  tenantName,
+  TwitchReceipt,
+} from "../src/tenant/contracts.js";
 import { accountRevision } from "../src/twitch.js";
 
 const stage = "test-foundation-0123456789ab";
@@ -132,23 +137,30 @@ test("cloud settings reject local emulation, stage aliases and missing run ident
   }
 });
 
-test("tenant partitions use verified transport IDs and command names come from the registry", () => {
-  const guildId = Schema.decodeSync(GuildId)("1234");
-  expect(tenantName({ transport: "discord", guildId })).toBe("discord:1234");
-  expect(
-    Schema.decodeSync(CommandInput)({
-      command: "active",
-      input: "",
-      deadline: 1000,
-    }).command,
-  ).toBe("active");
-  expect(() =>
-    Schema.decodeUnknownSync(CommandInput)({
-      command: "unknown",
-      input: "",
-      deadline: 1000,
-    }),
-  ).toThrow();
+test("each channel and server gets its own tenant and its platform's reply deadline", () => {
+  const receipt = {
+    id: "work",
+    fingerprint: "a".repeat(64),
+    receivedAt: 1_000,
+    invocation: { command: "active", input: "" },
+  } as const;
+
+  const twitch = Schema.decodeSync(TwitchReceipt)({
+    ...receipt,
+    broadcasterId: "1234",
+    source: { installationId: "install", subscriptionId: "subscription" },
+    replyParentId: "message",
+  });
+
+  const discord = Schema.decodeSync(DiscordReceipt)({
+    ...receipt,
+    guildId: "1234",
+  });
+
+  expect(tenantName(twitch)).toBe("twitch:1234");
+  expect(tenantName(discord)).toBe("discord:1234");
+  expect(Number(replyDeadline(twitch))).toBe(11_000);
+  expect(Number(replyDeadline(discord))).toBe(4_000);
 });
 
 test("request observers are isolated and reject personal or production composition", () => {

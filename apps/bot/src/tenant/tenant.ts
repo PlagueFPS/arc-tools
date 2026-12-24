@@ -2,7 +2,6 @@ import { ArcData } from "@arctools/arc-data";
 import { executeCommand } from "@arctools/commands";
 import {
   AttemptId,
-  Deadline,
   AccountError,
   Dispatch,
   TwitchAccount,
@@ -35,6 +34,8 @@ import {
   DiscordReceipt,
   TenantError,
   TwitchReceipt,
+  replyDeadline,
+  tenantName,
 } from "./contracts.js";
 import { TenantDiagnostic, TenantTrace } from "./diagnostics.js";
 import {
@@ -473,7 +474,6 @@ export const makeTenant = Effect.fnUntraced(function* (options: {
 
   const admit = Effect.fnUntraced(function* (
     receipt: TwitchReceipt | DiscordReceipt,
-    transport: "twitch" | "discord",
   ) {
     const now = yield* Clock.currentTimeMillis;
 
@@ -489,9 +489,7 @@ export const makeTenant = Effect.fnUntraced(function* (options: {
         )
           state.works[id] = stopDiscord(work, failure());
 
-      const tenant = Predicate.hasProperty(receipt, "broadcasterId")
-        ? `twitch:${receipt.broadcasterId}`
-        : `discord:${receipt.guildId}`;
+      const tenant = tenantName(receipt);
 
       if (Predicate.isNotNull(state.tenant) && state.tenant !== tenant)
         return { kind: "input" } as const;
@@ -505,9 +503,7 @@ export const makeTenant = Effect.fnUntraced(function* (options: {
           ? ({ kind: "duplicate", work: previous } as const)
           : ({ kind: "conflict" } as const);
 
-      const deadline = Deadline.make(
-        receipt.receivedAt + (transport === "twitch" ? 10_000 : 3000),
-      );
+      const deadline = replyDeadline(receipt);
 
       if (now >= deadline) return { kind: "input" } as const;
 
@@ -563,7 +559,7 @@ export const makeTenant = Effect.fnUntraced(function* (options: {
       cutoff:
         result.kind === "accepted" || result.kind === "duplicate"
           ? result.work.deadline
-          : receipt.receivedAt + (transport === "twitch" ? 10000 : 3000),
+          : replyDeadline(receipt),
       activation: options.activation,
     };
 
@@ -582,7 +578,7 @@ export const makeTenant = Effect.fnUntraced(function* (options: {
       Effect.mapError(() => new TenantError({ code: "input" })),
     );
 
-    const result = yield* admit(receipt, "twitch");
+    const result = yield* admit(receipt);
 
     if (result.kind !== "accepted" && result.kind !== "duplicate")
       return yield* new TenantError({ code: result.kind });
@@ -645,7 +641,7 @@ export const makeTenant = Effect.fnUntraced(function* (options: {
       Effect.mapError(() => new TenantError({ code: "input" })),
     );
 
-    const result = yield* admit(receipt, "discord");
+    const result = yield* admit(receipt);
 
     if (result.kind !== "accepted" && result.kind !== "duplicate")
       return yield* new TenantError({ code: result.kind });
