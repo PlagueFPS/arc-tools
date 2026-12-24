@@ -4,14 +4,16 @@ import { bindData } from "@arctools/arc-data/cloudflare";
 import { TwitchAccount } from "@arctools/twitch/server";
 import { randomUUID as secureRandomUUID } from "@arctools/utils/http";
 import { RuntimeContext } from "alchemy/RuntimeContext";
-import { Clock, Effect, Layer, Predicate, Schema } from "effect";
+import { Clock, Effect, Layer, Schema } from "effect";
 
 import { DiscordResponse } from "../presentation.js";
 import { bindAccount } from "../twitch.js";
 import {
   Admission,
   DiscordReceipt,
+  replyDeadline,
   TenantError,
+  tenantName,
   Tenants,
   TwitchReceipt,
 } from "./contracts.js";
@@ -61,9 +63,7 @@ export class TenantDO extends Cloudflare.DurableObject<TenantDO>()(
           phase: "uncommitted",
           code: "rpc-entry",
           admissionDeltaMs: (yield* Clock.currentTimeMillis) - input.receivedAt,
-          cutoff:
-            input.receivedAt +
-            (Predicate.hasProperty(input, "guildId") ? 3000 : 10000),
+          cutoff: replyDeadline(input),
           activation,
         };
 
@@ -146,18 +146,12 @@ export const bindTenants = Effect.gen(function* () {
     return Tenants.of({
       acceptTwitch: (receipt) =>
         decode(
-          () =>
-            objects
-              .getByName(`twitch:${receipt.broadcasterId}`)
-              .acceptTwitch(receipt),
+          () => objects.getByName(tenantName(receipt)).acceptTwitch(receipt),
           Admission,
         ),
       respondDiscord: (receipt) =>
         decode(
-          () =>
-            objects
-              .getByName(`discord:${receipt.guildId}`)
-              .respondDiscord(receipt),
+          () => objects.getByName(tenantName(receipt)).respondDiscord(receipt),
           DiscordResponse,
         ),
     });

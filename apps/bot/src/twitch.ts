@@ -6,9 +6,8 @@ import {
   AccountEndpoints,
   type AccountRuntimeConfig,
 } from "@arctools/twitch/cloudflare";
-import { TwitchAccount } from "@arctools/twitch/server";
 import { digest } from "@arctools/utils/http";
-import { Effect, Layer, Option, Redacted, Schema } from "effect";
+import { Effect, Option, Redacted, Schema } from "effect";
 
 import { bindBotOrigin, oauthOrigin, runtimeConfig } from "./config.js";
 
@@ -62,10 +61,6 @@ export const bindAccount = Effect.gen(function* () {
     return yield* makeAccountClient(object);
   });
 });
-
-export const makeClient = bindAccount.pipe(Effect.flatten);
-
-export const layer = Layer.effect(TwitchAccount, makeClient);
 
 export const bindEnrollment = Effect.gen(function* () {
   const objects = yield* TwitchAccountDO;
