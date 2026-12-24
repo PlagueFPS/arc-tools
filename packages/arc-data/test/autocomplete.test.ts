@@ -352,6 +352,26 @@ describe("cache-only autocomplete", () => {
   );
 
   test(
+    "cosmetics count toward a complete catalog but are never suggested",
+    Effect.gen(function* () {
+      const fixture = yield* makeFixture();
+      fixture.body({
+        data: [
+          { name: "Bandage", item_type: "Quick Use" },
+          { name: "Bandaid Nose (Face Style)", item_type: "Cosmetic" },
+          { name: "Banshee (Outfit)", item_type: "Outfits" },
+          { name: "Bandolier", item_type: null },
+        ],
+        pagination: { page: 1, total: 4, totalPages: 1, hasNextPage: false },
+      });
+      yield* fixture.cache.read(items);
+      expect(
+        (yield* fixture.cache.suggest("items", "ban")).map(({ name }) => name),
+      ).toEqual(["Bandage", "Bandolier"]);
+    }),
+  );
+
+  test(
     "failed or incomplete refresh retains successful catalog and eviction removes it",
     Effect.gen(function* () {
       const fixture = yield* makeFixture();

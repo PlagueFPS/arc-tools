@@ -77,4 +77,58 @@ describe("sellHandler", () => {
       expect(result).toBe("Sensors can be sold for 25 coins each");
     }),
   );
+
+  for (const [label, data, expected] of [
+    [
+      "an item without a sell value",
+      [{ id: "rubber-bands", name: "Rubber Bands", value: null }],
+      "[Warn] sell value not found for Rubber Bands",
+    ],
+    [
+      "a gameplay item before a cosmetic",
+      [
+        {
+          id: "game-cosmetic-1",
+          name: "Banana (Backpack Charm)",
+          item_type: "Cosmetic",
+          value: null,
+        },
+        {
+          id: "bandage",
+          name: "Bandage",
+          item_type: "Quick Use",
+          value: 250,
+        },
+      ],
+      "Bandage can be sold for 250 coins each",
+    ],
+    [
+      "a cosmetic when nothing else matches",
+      [
+        {
+          id: "abyss-outfit",
+          name: "Abyss (Outfit)",
+          item_type: "Outfits",
+          value: null,
+        },
+      ],
+      "[Warn] sell value not found for Abyss (Outfit)",
+    ],
+  ] as const) {
+    test(
+      `answers for ${label}`,
+      Effect.gen(function* () {
+        const fixture = yield* makeFixture();
+        fixture.respond((url) =>
+          Effect.succeed(
+            Response.json({ data: url.searchParams.has("search") ? data : [] }),
+          ),
+        );
+
+        expect(
+          yield* sellHandler("ban").pipe(Effect.provide(fixture.layer)),
+        ).toBe(expected);
+      }),
+    );
+  }
 });
