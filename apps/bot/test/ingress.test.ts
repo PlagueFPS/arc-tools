@@ -658,6 +658,34 @@ describe("signed HttpApi ingress", () => {
     ),
   );
   test(
+    "a refused Twitch command is acknowledged, while an unreachable tenant asks Twitch to retry",
+    Effect.scoped(
+      Effect.gen(function* () {
+        for (const [code, status] of [
+          ["capacity", 204],
+          ["conflict", 204],
+          ["input", 204],
+          ["unavailable", 503],
+        ] as const) {
+          const f = yield* fixture({
+            tenants: { acceptTwitch: () => new TenantError({ code }) },
+          });
+
+          expect([
+            code,
+            (yield* f.twitch(twitchEvent("message"))).status,
+          ]).toEqual([code, status]);
+        }
+
+        const defect = yield* fixture({
+          tenants: { acceptTwitch: () => Effect.die("synthetic RPC failure") },
+        });
+
+        expect((yield* defect.twitch(twitchEvent("message"))).status).toBe(503);
+      }),
+    ),
+  );
+  test(
     "an unknown tenant RPC failure becomes a deterministic private initial response",
     Effect.scoped(
       Effect.gen(function* () {

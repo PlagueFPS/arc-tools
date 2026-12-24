@@ -247,7 +247,17 @@ export const twitchHandler = Effect.fnUntraced(function* (
             ),
           }).pipe(Effect.mapError(() => new IngressError({ status: 400 })));
 
-          yield* tenants.acceptTwitch(receipt);
+          // Twitch disables a subscription after enough failed deliveries. A
+          // command the tenant refuses is not one: sending it again changes nothing.
+          yield* tenants.acceptTwitch(receipt).pipe(
+            Effect.catchIf(
+              (error) => error.code !== "unavailable",
+              (error) =>
+                Effect.logWarning("Twitch command refused").pipe(
+                  Effect.annotateLogs({ phase: "ingress", code: error.code }),
+                ),
+            ),
+          );
 
           return HttpServerResponse.empty({ status: 204 });
         }),
