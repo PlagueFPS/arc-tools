@@ -1,7 +1,13 @@
 import { randomUUID as secureRandomUUID } from "@arctools/utils/http";
-import { Clock, Effect, Array as Arr, Record as Rec } from "effect";
+import { Clock, Effect, Array as Arr, Option, Record as Rec } from "effect";
 
-import { liveSubscription, lifecycleSnapshot, retireId } from "./channels.js";
+import type { Subscription } from "../provider.js";
+import {
+  liveSubscription,
+  lifecycleSnapshot,
+  recover,
+  retireId,
+} from "./channels.js";
 import type { AccountContext } from "./context.js";
 import type { AppCredentials } from "./credentials.js";
 import { policy } from "./state.js";
@@ -9,14 +15,15 @@ import { policy } from "./state.js";
 /**
  * Deletes subscriptions the account no longer wants. Each deletion is recorded as
  * an obligation first, so it is retried until Twitch confirms it. A periodic
- * sweep also finds subscriptions that Twitch has and the account does not.
+ * sweep also finds subscriptions that Twitch has and the account does not, and
+ * starts recovery for channels whose subscription Twitch disabled or dropped.
  */
 export const subscriptionCleanup = (
   { config, store, provider, rules, gates }: AccountContext,
   { appToken, invalidate, invalidateSession }: AppCredentials,
 ) => {
-  const { current, matchesTarget } = rules;
-  const { gated } = gates;
+  const { current, matchesTarget, revokeSubscription } = rules;
+  const { gated, gatedChannels } = gates;
 
   const deleteObligation = Effect.fnUntraced(function* (
     token: string,
@@ -98,6 +105,51 @@ export const subscriptionCleanup = (
     );
   });
 
+  /**
+   * Twitch does not always tell us when it disables a subscription, so a channel
+   * can look ready and never receive another message.
+   */
+  const recoverLost = Effect.fnUntraced(function* (
+    remote: readonly Subscription[],
+    sweepOwner: string,
+    snapshot: { readonly versions: string; readonly channels: string[] },
+  ) {
+    const clock = yield* Clock.Clock;
+
+    yield* gatedChannels(
+      snapshot.channels,
+      store.update((state) => {
+        const now = clock.currentTimeMillisUnsafe();
+
+        if (
+          !current(state) ||
+          state.sweepLease?.owner !== sweepOwner ||
+          state.sweepLease.until <= now ||
+          lifecycleSnapshot(state) !== snapshot.versions
+        )
+          return;
+
+        for (const [id, record] of Rec.toEntries(state.subscriptions)) {
+          if (!matchesTarget(state, record) || !liveSubscription(record.status))
+            continue;
+
+          const reported = Arr.findFirst(
+            remote,
+            (subscription) => subscription.id === record.id,
+          );
+
+          if (Option.isNone(reported)) recover(state, id, now);
+          else if (!liveSubscription(reported.value.status))
+            revokeSubscription(
+              state,
+              { ...record, status: reported.value.status },
+              now,
+            );
+        }
+      }),
+    );
+  });
+
   const cleanupRemote = Effect.fnUntraced(function* () {
     const now = yield* Clock.currentTimeMillis;
 
@@ -145,6 +197,7 @@ export const subscriptionCleanup = (
         ),
         sweep,
         versions: lifecycleSnapshot(state),
+        channels: Rec.keys(state.lifecycle),
       };
     });
 
@@ -245,6 +298,8 @@ export const subscriptionCleanup = (
           }),
         );
       }
+
+      yield* recoverLost(remote, sweepOwner, work);
     }).pipe(
       Effect.catch((error) =>
         store.shared((state) => {
