@@ -169,6 +169,7 @@ const fixture = Effect.fnUntraced(function* (
             stage: identity.stage,
             revision: "r",
             manifestHash: "h",
+            twitch: "ready",
           }),
         ),
       ),

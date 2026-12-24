@@ -30,5 +30,5 @@ Public browser onboarding has a separate [enrollment journey](twitch-enrollment.
 - `setup:local` synchronizes Discord first. Missing Discord configuration blocks this entry point even if Twitch is configured.
 - A placeholder HTTPS origin cannot receive real OAuth redirects or EventSub delivery.
 - Grant links contain one-time OAuth state. Do not include them, bearer credentials, or tokens in proof artifacts.
-- `/health` readiness does not prove authorization. Confirm subscriptions with status and actual delivery.
+- `/health` `status` proves only build identity, and `twitch` covers only the bot account, not channels. Confirm subscriptions with status and actual delivery.
 - Grant survival after onboarding-token expiry requires a separate live observation. Synthetic grants do not prove it.

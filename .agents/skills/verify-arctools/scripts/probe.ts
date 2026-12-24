@@ -100,6 +100,8 @@ async function doctor() {
     stage,
     revision: process.env.ARC_BUILD_REVISION,
     manifestHash: await Effect.runPromise(manifestHash),
+    // Fixture identities never complete Twitch setup.
+    twitch: "needs-attention",
   });
   return observation;
 }

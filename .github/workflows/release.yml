@@ -146,6 +146,10 @@ jobs:
       - name: Synchronize this release's global commands
         id: sync
         run: bun --no-env-file run sync:discord --stage "$ARC_STAGE" --endpoint "$ARC_BOT_URL" --revision "$ARC_BUILD_REVISION" --wait
+      - name: Report Twitch health
+        if: ${{ !cancelled() && steps.deploy.outcome == 'success' }}
+        continue-on-error: true
+        run: bun --no-env-file run check:twitch --endpoint "$ARC_BOT_URL" --revision "$ARC_BUILD_REVISION"
       - name: Report partial release
         if: failure() && steps.deploy.outcome == 'success' && steps.sync.outcome != 'success'
         run: echo 'Cloudflare deployment succeeded; Discord registration is incomplete. Repair with Release operation=sync and revision=<exact deployed SHA>; this skips deployment.' >> "$GITHUB_STEP_SUMMARY"

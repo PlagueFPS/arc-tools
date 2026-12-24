@@ -26,6 +26,7 @@
     "test:cloud:cleanup": "bun run scripts/cloud-test.ts cleanup",
     "deploy": "alchemy deploy",
     "ops": "bun run scripts/ops.ts",
+    "check:twitch": "bun run scripts/check-twitch-health.ts",
     "sync:discord": "bun run scripts/sync-discord-commands.ts",
     "preview:deploy": "bun --no-env-file run scripts/preview.ts deploy",
     "preview:cleanup": "bun --no-env-file run scripts/preview.ts cleanup",
