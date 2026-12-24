@@ -12,9 +12,11 @@ Indexed records avoid a cross-object commit between broadcaster authorization an
 
 ## First implementation unit
 
-The keyed storage adapter and the complete same-revision dispatch path form one unit. Dispatch preflight, credential maintenance, the send claim, and completion use the relevant records. A same-revision account reconstruction must check shared state without loading every broadcaster.
+The keyed storage adapter loads every record once per activation and keeps the decoded account in memory. Each step works on a copy, writes only the records it changed in one transaction, and then replaces the memory. A failed write drops the memory, and the next step loads again. Reading the account, including its status, touches no storage and writes nothing.
 
-Setup, reconciliation, operator OAuth, public enrollment, subscription observations, and account status still use the joined directory in this unit. Their existing fences and admission policies remain. These operations need further changes before membership can grow without an application-wide ceiling.
+An earlier version read only the records one dispatch needed, so a malformed record for another broadcaster could not block it. Loading everything gives that up: a malformed record now stops the account from starting until it is repaired. In return, sending a reply reads no storage at all.
+
+Existing fences and admission policies remain. Operations that walk every member need further changes before membership can grow without an application-wide ceiling.
 
 Storage parsing, key layout, transaction boundaries, and native alarm composition belong to the storage adapter. Eligibility, OAuth validation, provider calls, and dispatch outcomes belong to account domain logic. Public account and enrollment responses do not expose storage records or credentials.
 
@@ -47,7 +49,7 @@ Provider API limits and the sender's chat allowance still bound throughput after
 
 Storage tests must cover fresh initialization, ignored old snapshots, rollback after interrupted initialization, repeated reconstruction, and rejection of incomplete or malformed keyed state. Keyed round trips preserve independent membership sources, ordering, subscription-only receipts, and other current account facts.
 
-Dispatch tests must inspect actual storage access. An unrelated malformed broadcaster record must not block same-revision dispatch with cached credentials, credential refresh, refresh failure, or an unauthorized send result. Existing shared-rate, ownership, revocation, replay, and deadline regressions must pass.
+Dispatch tests must inspect actual storage access: once the account is loaded, a dispatch reads nothing and writes only the shared and send-attempt records, with cached credentials, credential refresh, refresh failure, or an unauthorized send result. Existing shared-rate, ownership, revocation, replay, and deadline regressions must pass.
 
 Run the root checks in order, then run the affected controlled-provider cloud journeys and verify resource cleanup. Controlled providers establish local policy and native storage behavior. Real Twitch authorization, EventSub delivery, grant survival, and chat replies require separate live-provider proof.
 

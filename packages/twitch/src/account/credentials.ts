@@ -30,14 +30,14 @@ export const appCredentials = Effect.fnUntraced(function* ({
   };
 
   const invalidate = (generation: string) =>
-    store.shared((state) => invalidateSession(state, generation));
+    store.update((state) => invalidateSession(state, generation));
 
   const appToken = Effect.fn("TwitchAccount.token")(
     function* () {
       const now = yield* Clock.currentTimeMillis;
       const owner = yield* secureRandomUUID;
 
-      const claim = yield* store.shared((state) => {
+      const claim = yield* store.update((state) => {
         if (!current(state)) return { kind: "stale" } as const;
         const session = state.session;
 
@@ -101,7 +101,7 @@ export const appCredentials = Effect.fnUntraced(function* ({
                     : owner,
               };
 
-              const accepted = yield* store.shared((state) => {
+              const accepted = yield* store.update((state) => {
                 if (
                   !current(state) ||
                   state.tokenLease?.owner !== owner ||
@@ -128,7 +128,7 @@ export const appCredentials = Effect.fnUntraced(function* ({
 
             return acquire().pipe(
               Effect.tapError(() =>
-                store.shared((state) => {
+                store.update((state) => {
                   if (current(state) && state.tokenLease?.owner === owner) {
                     state.tokenLease = null;
                     state.session = null;
@@ -148,7 +148,7 @@ export const appCredentials = Effect.fnUntraced(function* ({
   );
 
   const startedAt = yield* Clock.currentTimeMillis;
-  yield* store.shared((state) => {
+  yield* store.update((state) => {
     if (
       current(state) &&
       (Predicate.isNotNull(state.session) ||
@@ -158,7 +158,7 @@ export const appCredentials = Effect.fnUntraced(function* ({
   });
 
   const credentialAlarm = Effect.fnUntraced(function* () {
-    const maintained = yield* store.shared((state) => {
+    const maintained = yield* store.update((state) => {
       if (!current(state)) return false;
 
       const active =
@@ -177,7 +177,7 @@ export const appCredentials = Effect.fnUntraced(function* ({
         Effect.catch(() =>
           Effect.gen(function* () {
             const now = yield* Clock.currentTimeMillis;
-            yield* store.shared((state) => {
+            yield* store.update((state) => {
               if (current(state))
                 state.nextCredentialCheck =
                   state.credentialFailures < 3

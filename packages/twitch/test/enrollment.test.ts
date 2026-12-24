@@ -1440,7 +1440,7 @@ test(
         const input = yield* enrollmentInput();
         yield* h.enrollment.begin(input);
         publicGrant(h);
-        h.delayNextReadBy(9_000);
+        h.delayNextUpdateBy(9_000);
         h.control.exchangeElapsedMs = 3_900;
         h.control.grantValidationElapsedMs = 3_900;
         h.control.usersElapsedMs = elapsed - 7_800;

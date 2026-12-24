@@ -58,9 +58,10 @@ export const subscriptionCleanup = (
 
     if (claim === null) return;
 
-    const credentialGeneration = yield* store.shared((state) =>
-      state.session?.token === token ? state.session.generation : null,
-    );
+    const { session } = yield* store.read;
+
+    const credentialGeneration =
+      session?.token === token ? session.generation : null;
 
     yield* provider.remove(token, id).pipe(
       Effect.tap(() =>
@@ -153,12 +154,11 @@ export const subscriptionCleanup = (
   const cleanupRemote = Effect.fnUntraced(function* () {
     const now = yield* Clock.currentTimeMillis;
 
+    const { nextCleanupAt, sweepAt } = yield* store.read;
+
     if (
-      !(yield* store.shared(
-        (state) =>
-          (state.nextCleanupAt !== null && state.nextCleanupAt <= now) ||
-          (state.sweepAt !== null && state.sweepAt <= now),
-      ))
+      !(nextCleanupAt !== null && nextCleanupAt <= now) &&
+      !(sweepAt !== null && sweepAt <= now)
     )
       return;
 
@@ -224,7 +224,7 @@ export const subscriptionCleanup = (
       if (!work.sweep) return;
       const listingAt = yield* Clock.currentTimeMillis;
 
-      const canList = yield* store.shared((state) => {
+      const canList = yield* store.update((state) => {
         state.sweepAt = Math.max(
           listingAt + policy.sweepMs,
           state.apiBlockedUntil,
@@ -302,7 +302,7 @@ export const subscriptionCleanup = (
       yield* recoverLost(remote, sweepOwner, work);
     }).pipe(
       Effect.catch((error) =>
-        store.shared((state) => {
+        store.update((state) => {
           if (error.retryAt)
             state.apiBlockedUntil = Math.max(
               state.apiBlockedUntil,
@@ -314,7 +314,7 @@ export const subscriptionCleanup = (
         }),
       ),
       Effect.ensuring(
-        store.shared((state) => {
+        store.update((state) => {
           if (state.sweepLease?.owner === sweepOwner) state.sweepLease = null;
         }),
       ),

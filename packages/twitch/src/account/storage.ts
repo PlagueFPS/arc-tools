@@ -1,29 +1,30 @@
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import { RuntimeContext } from "alchemy/RuntimeContext";
 import {
-  HashMap,
-  Effect,
-  Layer,
-  Schema,
   Array as Arr,
-  Record as Rec,
-  String as Str,
+  Effect,
+  Equal,
+  Layer,
   Option,
+  Record as Rec,
+  Schema,
+  Semaphore,
+  String as Str,
 } from "effect";
 
 import {
   AccountState,
   AccountStore,
-  SharedAccount,
   ChannelRecord,
-  type AccountDirectory,
-  type ChannelDispatchState,
+  draft,
   emptyState,
+  joinDirectory,
   nextAlarm,
   nextCleanup,
+  nextRecovery,
   policy,
+  SharedAccount,
   splitAccount,
-  joinDirectory,
 } from "./state.js";
 
 type NativeStorage = Cloudflare.DurableObjectState["Service"]["storage"];
@@ -32,7 +33,6 @@ export type AccountStorage = Pick<
   NativeStorage,
   "getAlarm" | "setAlarm" | "deleteAlarm"
 > & {
-  readonly get: (key: string) => Effect.Effect<unknown, never, RuntimeContext>;
   readonly put: <A>(
     key: string,
     value: A,
@@ -52,446 +52,290 @@ export type AccountStorage = Pick<
   >;
 };
 
-const sharedKey = "account:shared:v1";
+/** Everything the account stores is listed at once with this prefix. */
+const accountPrefix = "account:";
 
-const channelPrefix = "account:channel:v1/";
+const accountKeys = {
+  shared: "account:shared:v1",
+  oauth: "account:oauth:v1",
+  attempts: "account:attempts:v1",
+  enrollments: "account:enrollments:v1",
+} as const;
 
-const tombstonePrefix = "account:tombstone:v1/";
+const accountPrefixes = {
+  channel: "account:channel:v1/",
+  tombstone: "account:tombstone:v1/",
+  left: "account:left:v1/",
+} as const;
 
-const oauthKey = "account:oauth:v1";
+const maxRecordBytes = 120 * 1024;
 
-const attemptsKey = "account:attempts:v1";
+const { oauth, attempts, enrollments, revoked } = AccountState.fields;
 
-const enrollmentsKey = "account:enrollments:v1";
+/** The account in memory, and the value of every stored record it came from. */
+type LoadedAccount = {
+  readonly state: AccountState;
+  readonly records: ReadonlyMap<string, unknown>;
+};
 
-const leftPrefix = "account:left:v1/";
+/** What storage holds: keys it was listed with, and values not yet parsed. */
+type StoredRecords = ReadonlyMap<string, unknown>;
+
+const parseRecord = <A, I>(
+  stored: StoredRecords,
+  key: string,
+  schema: Schema.Codec<A, I>,
+) =>
+  Schema.decodeUnknownEffect(schema, { onExcessProperty: "error" })(
+    stored.get(key),
+  ).pipe(Effect.orDie);
+
+/** Reads the records of one collection. The rest of each key is its ID. */
+const parseCollection = <A, I>(
+  stored: StoredRecords,
+  prefix: string,
+  schema: Schema.Codec<A, I>,
+) =>
+  Effect.forEach(
+    Arr.filter([...stored.keys()], (key) => Str.startsWith(prefix)(key)),
+    Effect.fnUntraced(function* (key) {
+      const id = decodeURIComponent(Str.slice(prefix.length)(key));
+
+      if (key !== prefix + encodeURIComponent(id))
+        return yield* Effect.die("Noncanonical account record key");
+
+      return { key, id, value: yield* parseRecord(stored, key, schema) };
+    }),
+  );
+
+const loadAccount = Effect.fnUntraced(function* (
+  storage: Pick<AccountStorage, "list">,
+): Effect.fn.Return<LoadedAccount, never, RuntimeContext> {
+  const stored = yield* storage.list({ prefix: accountPrefix });
+
+  if (!stored.has(accountKeys.shared)) {
+    const known = [...Rec.values(accountKeys), ...Rec.values(accountPrefixes)];
+
+    if (
+      Arr.some([...stored.keys()], (key) =>
+        Arr.some(known, (start) => Str.startsWith(start)(key)),
+      )
+    )
+      return yield* Effect.die("Incomplete keyed account storage");
+
+    return { state: emptyState(""), records: new Map() };
+  }
+
+  const single = {
+    shared: yield* parseRecord(stored, accountKeys.shared, SharedAccount),
+    oauth: yield* parseRecord(stored, accountKeys.oauth, oauth),
+    attempts: yield* parseRecord(stored, accountKeys.attempts, attempts),
+    enrollments: yield* parseRecord(
+      stored,
+      accountKeys.enrollments,
+      enrollments,
+    ),
+  };
+
+  const channels = yield* parseCollection(
+    stored,
+    accountPrefixes.channel,
+    ChannelRecord,
+  );
+
+  const tombstones = yield* parseCollection(
+    stored,
+    accountPrefixes.tombstone,
+    revoked.value,
+  );
+
+  const left = yield* parseCollection(
+    stored,
+    accountPrefixes.left,
+    enrollments.value,
+  );
+
+  if (
+    Arr.some(
+      left,
+      ({ id, value }) => value.session !== id || value.phase.kind !== "left",
+    )
+  )
+    return yield* Effect.die("Invalid left replay key");
+
+  const state = yield* joinDirectory({
+    ...single,
+    channels: new Map(Arr.map(channels, ({ id, value }) => [id, value])),
+    revoked: Rec.fromEntries(
+      Arr.map(tombstones, ({ id, value }) => [id, value]),
+    ),
+    enrollments: [
+      ...single.enrollments,
+      ...Arr.map(left, ({ value }) => value),
+    ],
+  }).pipe(Effect.orDie);
+
+  return {
+    state,
+    records: new Map<string, unknown>([
+      [accountKeys.shared, single.shared],
+      [accountKeys.oauth, single.oauth],
+      [accountKeys.attempts, single.attempts],
+      [accountKeys.enrollments, single.enrollments],
+      ...Arr.map(
+        [...channels, ...tombstones, ...left],
+        ({ key, value }) => [key, value] as const,
+      ),
+    ]),
+  };
+});
+
+const accountRecord = <A, I>(schema: Schema.Codec<A, I>, value: A) => ({
+  value,
+  encoded: Schema.encodeEffect(schema)(value).pipe(Effect.orDie),
+});
+
+/** Every record that stores this account, by its key. */
+const accountRecords = (state: AccountState) => {
+  const directory = splitAccount(state);
+
+  const isLeft = (entry: (typeof state.enrollments)[number]) =>
+    entry.phase.kind === "left";
+
+  const records = new Map<
+    string,
+    { readonly value: unknown; readonly encoded: Effect.Effect<unknown> }
+  >([
+    [accountKeys.shared, accountRecord(SharedAccount, directory.shared)],
+    [accountKeys.oauth, accountRecord(oauth, directory.oauth)],
+    [accountKeys.attempts, accountRecord(attempts, directory.attempts)],
+    [
+      accountKeys.enrollments,
+      accountRecord(
+        enrollments,
+        Arr.filter(directory.enrollments, (entry) => !isLeft(entry)),
+      ),
+    ],
+  ]);
+
+  for (const entry of Arr.filter(directory.enrollments, isLeft))
+    records.set(
+      accountPrefixes.left + encodeURIComponent(entry.session),
+      accountRecord(enrollments.value, entry),
+    );
+
+  for (const [id, channel] of directory.channels)
+    records.set(
+      accountPrefixes.channel + encodeURIComponent(id),
+      accountRecord(ChannelRecord, channel),
+    );
+
+  for (const [id, tombstone] of Rec.toEntries(directory.revoked))
+    records.set(
+      accountPrefixes.tombstone + encodeURIComponent(id),
+      accountRecord(revoked.value, tombstone),
+    );
+
+  return records;
+};
+
+const saveAccount = Effect.fnUntraced(function* (
+  storage: AccountStorage,
+  loaded: LoadedAccount,
+  state: AccountState,
+): Effect.fn.Return<LoadedAccount, never, RuntimeContext> {
+  if (state.publicMembers.length > policy.maxChannels)
+    return yield* Effect.die("Too many public members");
+
+  const records = accountRecords(state);
+
+  for (const [key, { value, encoded }] of records) {
+    if (loaded.records.has(key) && Equal.equals(loaded.records.get(key), value))
+      continue;
+
+    const row = yield* encoded;
+
+    if (
+      new TextEncoder().encode(JSON.stringify(row)).byteLength > maxRecordBytes
+    )
+      return yield* Effect.die("Account record storage capacity exceeded");
+    yield* storage.put(key, row);
+  }
+
+  for (const key of loaded.records.keys())
+    if (!records.has(key)) yield* storage.delete(key);
+
+  const alarm = Option.getOrNull(nextAlarm(state));
+
+  if ((yield* storage.getAlarm()) !== alarm)
+    yield* alarm === null ? storage.deleteAlarm() : storage.setAlarm(alarm);
+
+  return {
+    state,
+    records: new Map(Arr.map([...records], ([key, { value }]) => [key, value])),
+  };
+});
 
 /**
- * Saves the account in several records, so that sending a reply reads one
- * channel instead of all of them. Each step is one transaction, writes only the
- * records it changed, and sets the next alarm.
+ * Stores the account in several records and keeps it decoded in memory, so a
+ * step writes only the records it changed. One activation owns the storage at a
+ * time; any failed write drops the memory and the next step reloads.
  */
 export const makeAccountStorage = Effect.fnUntraced(function* (
   storage: AccountStorage,
 ) {
   const runtime = yield* RuntimeContext;
+  const writes = yield* Semaphore.make(1);
+  let memory = Option.none<LoadedAccount>();
 
-  const read = Effect.fnUntraced(function* <A, I>(
-    key: string,
-    schema: Schema.Codec<A, I>,
-  ) {
-    return yield* Schema.decodeUnknownEffect(schema, {
-      onExcessProperty: "error",
-    })(yield* storage.get(key)).pipe(Effect.orDie);
-  });
-
-  const write = Effect.fnUntraced(function* <A, I>(
-    key: string,
-    schema: Schema.Codec<A, I>,
-    value: A,
-  ) {
-    const encoded = yield* Schema.encodeEffect(schema)(value).pipe(
-      Effect.orDie,
-    );
-
-    if (
-      new TextEncoder().encode(
-        yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(
-          encoded,
-        ).pipe(Effect.orDie),
-      ).byteLength >
-      120 * 1024
-    )
-      return yield* Effect.die("Account record storage capacity exceeded");
-    yield* storage.put(key, encoded);
-  });
-
-  const changed = Effect.fnUntraced(function* <A, I>(
-    key: string,
-    schema: Schema.Codec<A, I>,
-    before: string,
-    value: A,
-  ) {
-    const normalized = yield* Schema.decodeUnknownEffect(schema)(value).pipe(
-      Effect.orDie,
-    );
-
-    if (
-      before !==
-      (yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(
-        normalized,
-      ).pipe(Effect.orDie))
-    )
-      yield* write(key, schema, normalized);
-  });
-
-  const alarm = Effect.fnUntraced(function* (shared: SharedAccount) {
-    const due = Option.getOrNull(nextAlarm(shared));
-
-    if ((yield* storage.getAlarm()) !== due)
-      yield* due === null ? storage.deleteAlarm() : storage.setAlarm(due);
-  });
-
-  const persistDirectory = Effect.fnUntraced(function* (
-    after: AccountDirectory,
-    before: AccountDirectory,
-  ) {
-    yield* changed(
-      oauthKey,
-      AccountState.fields.oauth,
-      yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(
-        before.oauth,
-      ).pipe(Effect.orDie),
-      after.oauth,
-    );
-    yield* changed(
-      attemptsKey,
-      AccountState.fields.attempts,
-      yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(
-        before.attempts,
-      ).pipe(Effect.orDie),
-      after.attempts,
-    );
-    yield* changed(
-      enrollmentsKey,
-      AccountState.fields.enrollments,
-      yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(
-        yield* read(enrollmentsKey, AccountState.fields.enrollments),
-      ).pipe(Effect.orDie),
-      Arr.filter(after.enrollments, (entry) => !!(entry.phase.kind !== "left")),
-    );
-
-    const beforeLeft = HashMap.fromIterable(
-      Arr.map(
-        Arr.filter(
-          before.enrollments,
-          (entry) => !!(entry.phase.kind === "left"),
-        ),
-        (entry) => [entry.session, entry],
-      ),
-    );
-
-    const afterLeft = HashMap.fromIterable(
-      Arr.map(
-        Arr.filter(
-          after.enrollments,
-          (entry) => !!(entry.phase.kind === "left"),
-        ),
-        (entry) => [entry.session, entry],
-      ),
-    );
-
-    for (const [session, entry] of afterLeft)
-      yield* changed(
-        leftPrefix + session,
-        AccountState.fields.enrollments.value,
-        (yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(
-          (yield* storage.get(leftPrefix + session)) ?? null,
-        ).pipe(Effect.orDie)) ?? "",
-        entry,
-      );
-
-    for (const session of HashMap.keys(beforeLeft))
-      if (!HashMap.has(afterLeft, session))
-        yield* storage.delete(leftPrefix + session);
-
-    for (const [id, record] of after.channels)
-      yield* changed(
-        channelPrefix + encodeURIComponent(id),
-        ChannelRecord,
-        (yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(
-          before.channels.get(id) ?? null,
-        ).pipe(Effect.orDie)) ?? "",
-        record,
-      );
-
-    for (const id of before.channels.keys())
-      if (!after.channels.has(id))
-        yield* storage.delete(channelPrefix + encodeURIComponent(id));
-
-    for (const [id, tombstone] of Rec.toEntries(after.revoked))
-      yield* changed(
-        tombstonePrefix + encodeURIComponent(id),
-        AccountState.fields.revoked.value,
-        (yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(
-          before.revoked[id] ?? null,
-        ).pipe(Effect.orDie)) ?? "",
-        tombstone,
-      );
-
-    for (const id of Rec.keys(before.revoked))
-      if (!Rec.has(after.revoked, id))
-        yield* storage.delete(tombstonePrefix + encodeURIComponent(id));
-  });
-
-  const authority = Effect.fnUntraced(function* () {
-    const raw = yield* storage.get(sharedKey);
-
-    if (raw !== undefined)
-      return yield* Schema.decodeUnknownEffect(SharedAccount, {
-        onExcessProperty: "error",
-      })(raw).pipe(Effect.orDie);
-
-    for (const prefix of [
-      channelPrefix,
-      tombstonePrefix,
-      oauthKey,
-      attemptsKey,
-      enrollmentsKey,
-      leftPrefix,
-    ])
-      if ((yield* storage.list({ prefix })).size !== 0)
-        return yield* Effect.die("Incomplete keyed account storage");
-
-    const { shared } = splitAccount(emptyState(""));
-    yield* write(sharedKey, SharedAccount, shared);
-    yield* write(oauthKey, AccountState.fields.oauth, []);
-    yield* write(attemptsKey, AccountState.fields.attempts, {});
-    yield* write(enrollmentsKey, AccountState.fields.enrollments, []);
-
-    return shared;
-  });
-
-  const transact = <A>(
-    f: (shared: SharedAccount) => Effect.Effect<A, never, RuntimeContext>,
-  ) =>
-    storage
-      .transaction(
-        Effect.gen(function* () {
-          const shared = yield* authority();
-
-          const before = yield* Schema.encodeEffect(
-            Schema.fromJsonString(Schema.Unknown),
-          )(shared).pipe(Effect.orDie);
-
-          const result = yield* f(shared);
-          yield* changed(sharedKey, SharedAccount, before, shared);
-          yield* alarm(shared);
-
-          return result;
-        }),
-      )
-      .pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie);
-
-  const directory = Effect.fnUntraced(function* (shared: SharedAccount) {
-    const channels = new Map<string, ChannelRecord>();
-    const tombstones: [string, AccountState["revoked"][string]][] = [];
-
-    const suffix = (key: string, prefix: string) => {
-      const id = decodeURIComponent(Str.slice(prefix.length)(key));
-
-      if (key !== prefix + encodeURIComponent(id))
-        throw new Error("Noncanonical account record key");
-
-      return id;
-    };
-
-    for (const [key, raw] of yield* storage.list({ prefix: channelPrefix }))
-      channels.set(
-        suffix(key, channelPrefix),
-        yield* Schema.decodeUnknownEffect(ChannelRecord, {
-          onExcessProperty: "error",
-        })(raw).pipe(Effect.orDie),
-      );
-
-    for (const [key, raw] of yield* storage.list({ prefix: tombstonePrefix }))
-      tombstones.push([
-        suffix(key, tombstonePrefix),
-        yield* Schema.decodeUnknownEffect(AccountState.fields.revoked.value, {
-          onExcessProperty: "error",
-        })(raw).pipe(Effect.orDie),
-      ]);
-
-    return {
-      shared,
-      channels,
-      revoked: Rec.fromEntries(tombstones),
-      oauth: yield* read(oauthKey, AccountState.fields.oauth),
-      attempts: yield* read(attemptsKey, AccountState.fields.attempts),
-      enrollments: [
-        ...(yield* read(enrollmentsKey, AccountState.fields.enrollments)),
-        ...(yield* Effect.forEach(
-          yield* storage.list({ prefix: leftPrefix }),
-          ([key, value]) =>
-            Schema.decodeUnknownEffect(AccountState.fields.enrollments.value)(
-              value,
-            ).pipe(
-              Effect.orDie,
-              Effect.tap((entry) =>
-                key === leftPrefix + entry.session &&
-                entry.phase.kind === "left"
-                  ? Effect.void
-                  : Effect.die("Invalid left replay key"),
-              ),
-            ),
-        )),
-      ],
-    };
-  });
-
-  const withAttempt = <A>(
-    shared: SharedAccount,
-    f: (
-      state: SharedAccount & Pick<AccountState, "attempts">,
-    ) => Effect.Effect<A, never, RuntimeContext>,
-  ) =>
-    Effect.gen(function* () {
-      const attempts = yield* read(attemptsKey, AccountState.fields.attempts);
-
-      const before = yield* Schema.encodeEffect(
-        Schema.fromJsonString(Schema.Unknown),
-      )(attempts).pipe(Effect.orDie);
-
-      const state = { ...shared, attempts };
-      const result = yield* f(state);
-      state.nextCleanupAt = Math.min(
-        state.nextCleanupAt ?? Infinity,
-        ...Arr.map(Rec.values(state.attempts), (entry) => entry.retainUntil),
-        ...Arr.map(
-          state.reservations,
-          (entry) => entry.at + policy.globalWindowMs,
-        ),
-      );
-
-      if (!Number.isFinite(state.nextCleanupAt)) state.nextCleanupAt = null;
-      const { attempts: after, ...updated } = state;
-      Object.assign(shared, updated);
-      yield* changed(attemptsKey, AccountState.fields.attempts, before, after);
-
-      return result;
+  const remember = (loaded: Option.Option<LoadedAccount>) =>
+    Effect.sync(() => {
+      memory = loaded;
     });
 
+  const load = Effect.suspend(() =>
+    Option.match(memory, {
+      onNone: () => loadAccount(storage),
+      onSome: Effect.succeed,
+    }),
+  );
+
+  const loadForRead = load.pipe(
+    Effect.tap((loaded) => remember(Option.some(loaded))),
+    (effect) => writes.withPermit(effect),
+  );
+
   return AccountStore.of({
-    shared: (f) => transact((shared) => Effect.sync(() => f(shared))),
-    sendAttempt: (f) =>
-      transact((shared) =>
-        withAttempt(shared, (state) => Effect.sync(() => f(state))),
-      ),
-    channelDispatch: (id, f) =>
-      transact((shared) =>
-        withAttempt(
-          shared,
-          Effect.fnUntraced(function* (state) {
-            const raw = yield* storage.get(
-              channelPrefix + encodeURIComponent(id),
-            );
-
-            const record =
-              raw === undefined
-                ? null
-                : yield* Schema.decodeUnknownEffect(ChannelRecord, {
-                    onExcessProperty: "error",
-                  })(raw).pipe(Effect.orDie);
-
-            if (
-              record &&
-              Arr.some(
-                [...record.configured, ...record.public],
-                (entry) => !!(entry.member.id !== id),
-              )
-            )
-              return yield* Effect.die("Conflicting channel membership key");
-            const subscription = record?.subscription;
-
-            const tombstoneKey = subscription
-              ? tombstonePrefix + encodeURIComponent(subscription.id)
-              : null;
-
-            const tombstoneRaw =
-              tombstoneKey === null
-                ? undefined
-                : yield* storage.get(tombstoneKey);
-
-            const tombstone =
-              tombstoneRaw === undefined
-                ? null
-                : yield* Schema.decodeUnknownEffect(
-                    AccountState.fields.revoked.value,
-                    { onExcessProperty: "error" },
-                  )(tombstoneRaw).pipe(Effect.orDie);
-
-            const slice: ChannelDispatchState = {
-              ...state,
-              channels:
-                Option.getOrUndefined(
-                  Option.map(
-                    Option.fromNullishOr(record?.configured),
-                    (effectNativeValue0) =>
-                      Arr.map(effectNativeValue0, (entry) => entry.member),
-                  ),
-                ) ?? [],
-              publicMembers:
-                Option.getOrUndefined(
-                  Option.map(
-                    Option.fromNullishOr(record?.public),
-                    (effectNativeValue1) =>
-                      Arr.map(effectNativeValue1, (entry) => entry.member),
-                  ),
-                ) ?? [],
-              lifecycle: record?.lifecycle ? { [id]: record.lifecycle } : {},
-              subscriptions: subscription ? { [id]: subscription } : {},
-              revoked:
-                subscription && tombstone
-                  ? { [subscription.id]: tombstone }
-                  : {},
-            };
-
-            const result = f(slice);
-
-            const {
-              channels: _channels,
-              publicMembers: _public,
-              subscriptions: _subscriptions,
-              lifecycle: _lifecycle,
-              revoked,
-              ...updated
-            } = slice;
-
-            Object.assign(state, updated);
-
-            if (
-              subscription &&
-              tombstone &&
-              !revoked[subscription.id] &&
-              tombstoneKey !== null
-            )
-              yield* storage.delete(tombstoneKey);
-
-            return result;
-          }),
-        ),
-      ),
+    read: Effect.suspend(() =>
+      Option.match(memory, {
+        onNone: () => loadForRead,
+        onSome: Effect.succeed,
+      }),
+    ).pipe(
+      Effect.map((loaded) => loaded.state),
+      Effect.provideService(RuntimeContext, runtime),
+    ),
     update: (f) =>
-      transact(
-        Effect.fnUntraced(function* (shared) {
-          const before = yield* directory(shared);
+      storage
+        .transaction(
+          Effect.gen(function* () {
+            const loaded = yield* load;
+            const next = draft(loaded.state);
+            const result = f(next);
+            next.nextCleanupAt = Option.getOrNull(nextCleanup(next));
+            next.nextRecoveryAt = Option.getOrNull(nextRecovery(next));
 
-          const state: AccountState = yield* Schema.decodeEffect(AccountState)(
-            yield* joinDirectory(before).pipe(Effect.orDie),
-          ).pipe(Effect.orDie);
-
-          const result = f(state);
-          state.nextCleanupAt = Option.getOrNull(nextCleanup(state));
-
-          const recoveryDue = Math.min(
-            ...Arr.map(Rec.values(state.lifecycle), (value) =>
-              value.kind === "installed"
-                ? (value.recovery?.due ?? Infinity)
-                : Infinity,
-            ),
-          );
-
-          state.nextRecoveryAt = Number.isFinite(recoveryDue)
-            ? recoveryDue
-            : null;
-          yield* Schema.encodeEffect(AccountState)(state).pipe(Effect.orDie);
-          const after = splitAccount(state);
-          yield* persistDirectory(after, before);
-          Object.assign(shared, after.shared);
-
-          return result;
-        }),
-      ),
+            return { result, saved: yield* saveAccount(storage, loaded, next) };
+          }),
+        )
+        .pipe(
+          Effect.tap(({ saved }) => remember(Option.some(saved))),
+          Effect.onError(() => remember(Option.none())),
+          Effect.map(({ result }) => result),
+          (effect) => writes.withPermit(effect),
+          Effect.provideService(RuntimeContext, runtime),
+          Effect.orDie,
+        ),
   });
 });
 

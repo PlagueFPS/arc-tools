@@ -46,11 +46,10 @@ export const makeAccount = Effect.fnUntraced(function* (config: AccountConfig) {
   const alarm = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
 
-    const due = yield* store.shared(
-      (state) => state.nextCleanupAt !== null && state.nextCleanupAt <= now,
-    );
+    const { nextCleanupAt } = yield* store.read;
 
-    if (due) yield* store.update((state) => reclaim(state, now));
+    if (nextCleanupAt !== null && nextCleanupAt <= now)
+      yield* store.update((state) => reclaim(state, now));
     yield* credentials.maintain();
     yield* repairMemberships();
     yield* cleanup.cleanupRemote();

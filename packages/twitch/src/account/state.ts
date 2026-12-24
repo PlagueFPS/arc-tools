@@ -397,15 +397,6 @@ export const joinDirectory = Effect.fnUntraced(function* (
   };
 });
 
-export type SendAttemptState = SharedAccount & Pick<AccountState, "attempts">;
-
-export type ChannelDispatchState = SendAttemptState &
-  Pick<
-    Persisted,
-    "channels" | "publicMembers" | "subscriptions" | "lifecycle"
-  > &
-  Pick<AccountState, "revoked">;
-
 export const emptyState = (revision: string): AccountState => ({
   revision,
   clientId: null,
@@ -437,16 +428,21 @@ export const emptyState = (revision: string): AccountState => ({
   credentialFailures: 0,
 });
 
+/** A copy for one step to change. The values inside are replaced, never changed in place. */
+export const draft = (state: Persisted): AccountState => ({
+  ...state,
+  lifecycle: { ...state.lifecycle },
+  grants: { ...state.grants },
+  subscriptions: { ...state.subscriptions },
+  revoked: { ...state.revoked },
+  attempts: { ...state.attempts },
+});
+
 export interface Store {
+  /** The account as it was last saved. */
+  readonly read: Effect.Effect<Persisted>;
+  /** Runs one atomic step, and saves what it changed. */
   readonly update: <A>(f: (state: AccountState) => A) => Effect.Effect<A>;
-  readonly shared: <A>(f: (state: SharedAccount) => A) => Effect.Effect<A>;
-  readonly sendAttempt: <A>(
-    f: (state: SendAttemptState) => A,
-  ) => Effect.Effect<A>;
-  readonly channelDispatch: <A>(
-    id: BroadcasterId,
-    f: (state: ChannelDispatchState) => A,
-  ) => Effect.Effect<A>;
 }
 
 export class AccountStore extends Context.Service<AccountStore, Store>()(
@@ -482,7 +478,20 @@ export const policy = {
 export const isAuthorizationLoss = (status: string) =>
   status === "authorization_revoked" || status === "user_removed";
 
-export function reclaimSend(state: SendAttemptState, now: number) {
+/** Forgets retired subscriptions once Twitch has deleted them and no delivery can still arrive. */
+export function expireTombstones(
+  state: Pick<AccountState, "revoked">,
+  now: number,
+) {
+  for (const [id, tombstone] of Rec.toEntries(state.revoked))
+    if (tombstone.until <= now && tombstone.deleteDue === null)
+      delete state.revoked[id];
+}
+
+export function reclaimSend(
+  state: Pick<AccountState, "reservations" | "attempts">,
+  now: number,
+) {
   state.reservations = Arr.filter(
     state.reservations,
     (entry) => !!(entry.at + policy.globalWindowMs > now),
@@ -501,10 +510,7 @@ export function reclaim(state: AccountState, now: number) {
     (entry) => !!(entry.expiresAt > now),
   );
 
-  for (const [key, tombstone] of Rec.toEntries(state.revoked)) {
-    if (tombstone.until <= now && tombstone.deleteDue === null)
-      delete state.revoked[key];
-  }
+  expireTombstones(state, now);
 
   state.publicMembers = Arr.flatMap(state.publicMembers, (member) => {
     if (member.cleanupAfter === legacyCleanupAt) {
@@ -561,6 +567,18 @@ export function nextCleanup(state: AccountState): Option.Option<number> {
     ),
     ...Arr.map(Rec.values(state.attempts), (entry) => entry.retainUntil),
     ...Arr.map(state.reservations, (entry) => entry.at + policy.globalWindowMs),
+  );
+
+  return Number.isFinite(due) ? Option.some(due) : Option.none();
+}
+
+export function nextRecovery(
+  state: Pick<AccountState, "lifecycle">,
+): Option.Option<number> {
+  const due = Math.min(
+    ...Arr.map(Rec.values(state.lifecycle), (life) =>
+      life.kind === "installed" ? (life.recovery?.due ?? Infinity) : Infinity,
+    ),
   );
 
   return Number.isFinite(due) ? Option.some(due) : Option.none();
@@ -625,11 +643,7 @@ export function desiredChannels(
 export function nextAlarm(
   state: Pick<
     AccountState,
-    | "repair"
-    | "nextCredentialCheck"
-    | "nextCleanupAt"
-    | "nextRecoveryAt"
-    | "sweepAt"
+    "nextCredentialCheck" | "nextCleanupAt" | "nextRecoveryAt" | "sweepAt"
   >,
 ): Option.Option<number> {
   const due = Math.min(

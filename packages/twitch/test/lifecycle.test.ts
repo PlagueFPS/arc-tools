@@ -246,7 +246,7 @@ run(
   Effect.fnUntraced(function* (h) {
     const input = yield* enroll(h);
     yield* ready(h);
-    yield* h.store.shared((state) => {
+    yield* h.store.update((state) => {
       delete state.grants["100"];
     });
     expect(yield* h.enrollment.status(input.session)).toEqual({
@@ -266,7 +266,7 @@ run(
   Effect.fnUntraced(function* (h) {
     const input = yield* enroll(h);
     yield* ready(h);
-    yield* h.store.shared((state) => {
+    yield* h.store.update((state) => {
       delete state.grants["400"];
     });
     expect(yield* h.enrollment.status(input.session)).toEqual({
@@ -293,7 +293,7 @@ run(
       reason: "ingress-required",
     });
     expect((yield* restored.enrollment.leave(input.session)).kind).toBe("left");
-    yield* h.store.shared((state) => {
+    yield* h.store.update((state) => {
       state.sender = null;
     });
     expect(yield* h.enrollment.status(input.session)).toEqual({
@@ -461,7 +461,7 @@ run(
   "a throttled sweep persists a future alarm across reconstruction",
   Effect.fnUntraced(function* (h) {
     const blocked = h.now() + 3_600_000;
-    yield* h.store.shared((state) => {
+    yield* h.store.update((state) => {
       state.apiBlockedUntil = blocked;
       state.sweepAt = h.now();
       state.sweepLease = null;
@@ -528,7 +528,7 @@ run(
     h.time(h.now() + 60_000);
     const blocked = h.now() + 600_000;
 
-    yield* h.store.shared((state) => {
+    yield* h.store.update((state) => {
       state.apiBlockedUntil = blocked;
     });
     const creates = h.control.creates;
@@ -625,7 +625,7 @@ run(
     const row = yield* Schema.decodeUnknownEffect(ChannelRecord)(raw);
     const { lifecycle: _lifecycle, ...legacy } = row;
     h.memory.values.set("account:channel:v1/200", legacy);
-    yield* h.store.shared((state) => {
+    yield* h.store.update((state) => {
       state.lifecycleVersion = 0;
     });
     const first = yield* h.construct();
@@ -703,7 +703,7 @@ run(
     const input = yield* enroll(h);
     yield* ready(h);
     const old = h.send("not-issued", "400");
-    yield* h.store.shared((state) => {
+    yield* h.store.update((state) => {
       state.session = null;
     });
     h.control.mintGate = yield* Deferred.make<void>();
@@ -841,7 +841,7 @@ run(
 run(
   "accounts stored before the client ID was recorded learn it, and stay strict if the configuration changed too",
   Effect.fnUntraced(function* (h) {
-    const forget = h.store.shared((state) => {
+    const forget = h.store.update((state) => {
       state.clientId = null;
     });
 
