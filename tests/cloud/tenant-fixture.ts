@@ -179,7 +179,7 @@ class TenantFixtureObject extends Cloudflare.DurableObject<TenantFixtureObject>(
         status: new AccountError({ code: "configuration" }),
         setup: () => new AccountError({ code: "configuration" }),
         completeOAuth: () => new AccountError({ code: "configuration" }),
-        observeSubscription: () => Effect.succeed(null),
+        observeSubscription: () => Effect.succeed({ kind: "observed" }),
       });
 
       const tenant = yield* TenantService.pipe(

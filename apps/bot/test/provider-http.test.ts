@@ -592,12 +592,13 @@ for (const body of [
         () => new Response(body, { status: 200 }),
       );
 
-      const source = yield* a.service.observeSubscription(
+      const admission = yield* a.service.observeSubscription(
         observation(a.config, "created-1", "enabled"),
       );
 
-      if (!source) return yield* Effect.die("Missing send source");
-      const input = { ...sendInput(), source };
+      if (admission.kind !== "ready")
+        return yield* Effect.die("Missing send source");
+      const input = { ...sendInput(), source: admission.source };
 
       expect(yield* a.service.dispatch(input)).toEqual({ kind: "ambiguous" });
       expect(yield* a.service.dispatch(input)).toEqual({ kind: "ambiguous" });

@@ -129,20 +129,8 @@ export const twitchHandler = Effect.fnUntraced(function* (
     )
       return HttpServerResponse.empty({ status: 204 });
 
-    const status = yield* account.status;
-    const sender = status.sender;
-
-    const channel = Arr.findFirst(
-      status.channels,
-      (channel) => channel.id === subscription.condition.broadcaster_user_id,
-    );
-
-    if (
-      Option.isNone(channel) ||
-      !sender ||
-      sender.id !== subscription.condition.user_id
-    )
-      return yield* new IngressError({ status: 400 });
+    const { broadcaster_user_id: broadcasterId, user_id: senderId } =
+      subscription.condition;
 
     const type = yield* Schema.decodeUnknownEffect(TwitchDeliveryType)(
       request.headers["twitch-eventsub-message-type"],
@@ -160,7 +148,7 @@ export const twitchHandler = Effect.fnUntraced(function* (
         () =>
           subscription.status === "enabled" &&
           !!envelope.event &&
-          envelope.event.broadcaster_user_id === channel.value.id,
+          envelope.event.broadcaster_user_id === broadcasterId,
       ),
       Match.when("revocation", () =>
         [
@@ -176,11 +164,11 @@ export const twitchHandler = Effect.fnUntraced(function* (
 
     if (!valid) return yield* new IngressError({ status: 400 });
 
-    const source = yield* account.observeSubscription({
+    const admission = yield* account.observeSubscription({
       id: subscription.id,
-      broadcasterId: channel.value.id,
+      broadcasterId,
       broadcasterLogin: envelope.event?.broadcaster_user_login,
-      senderId: sender.id,
+      senderId,
       status:
         type === "webhook_callback_verification"
           ? "webhook_callback_verification_pending"
@@ -193,7 +181,10 @@ export const twitchHandler = Effect.fnUntraced(function* (
       }),
     });
 
-    if (source && type === "notification")
+    if (admission.kind === "unknown")
+      return yield* new IngressError({ status: 400 });
+
+    if (admission.kind === "ready" && type === "notification")
       confirmed.remember(subscription.id, config.receivedAt);
 
     return yield* Match.value(type).pipe(
@@ -213,14 +204,16 @@ export const twitchHandler = Effect.fnUntraced(function* (
       ),
       Match.when("notification", () =>
         Effect.gen(function* () {
-          if (!source) return HttpServerResponse.empty({ status: 204 });
+          if (admission.kind !== "ready")
+            return HttpServerResponse.empty({ status: 204 });
+          const { source } = admission;
           const event = envelope.event;
 
           if (!event) return yield* new IngressError({ status: 400 });
 
           if (
             config.identity.senderKind === "bot" &&
-            event.chatter_user_id === sender.id
+            event.chatter_user_id === senderId
           )
             return HttpServerResponse.empty({ status: 204 });
 
@@ -228,16 +221,16 @@ export const twitchHandler = Effect.fnUntraced(function* (
             return HttpServerResponse.empty({ status: 204 });
 
           const receipt = yield* Schema.decodeEffect(TwitchReceipt)({
-            id: `twitch:${yield* digest(yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))([channel.value.id, event.message_id]).pipe(Effect.orDie))}`,
+            id: `twitch:${yield* digest(yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))([broadcasterId, event.message_id]).pipe(Effect.orDie))}`,
             source,
-            broadcasterId: channel.value.id,
+            broadcasterId,
             replyParentId: event.message_id,
             invocation: invocation.value,
             receivedAt: config.receivedAt,
             fingerprint: yield* digest(
               yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(
                 [
-                  channel.value.id,
+                  broadcasterId,
                   source,
                   event.message_id,
                   event.chatter_user_id,

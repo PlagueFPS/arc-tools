@@ -91,6 +91,66 @@ const run = <E>(name: string, body: (h: Harness) => Effect.Effect<void, E>) =>
   );
 
 run(
+  "a webhook for a working subscription does not wait for a reply being sent",
+  Effect.fnUntraced(function* (h) {
+    h.control.sendGate = yield* Deferred.make<void>();
+    h.control.sendStarted = yield* Deferred.make<void>();
+
+    const sending = yield* h.account
+      .dispatch(h.send("slow-reply"))
+      .pipe(Effect.forkChild);
+
+    yield* Deferred.await(h.control.sendStarted);
+    expect(yield* observe(h, "200")).toMatchObject({ kind: "ready" });
+
+    const removing = yield* observe(h, "200", "authorization_revoked").pipe(
+      Effect.forkChild,
+    );
+
+    yield* Effect.yieldNow;
+    expect(h.snapshot().lifecycle["200"]?.kind).toBe("installed");
+    yield* Deferred.succeed(h.control.sendGate, undefined);
+    expect((yield* Fiber.join(sending)).kind).toBe("sent");
+    yield* Fiber.join(removing);
+    expect(h.snapshot().lifecycle["200"]?.kind).toBe("removed");
+  }),
+);
+
+run(
+  "a webhook for a channel or sender the account does not serve is unknown",
+  Effect.fnUntraced(function* (h) {
+    const record = h.snapshot().subscriptions["200"];
+
+    if (!record) return yield* Effect.die("Missing exact subscription");
+    const input = { ...record, broadcasterId: BroadcasterId.make("200") };
+    const before = h.snapshot();
+
+    for (const other of [
+      { ...input, broadcasterId: BroadcasterId.make("999") },
+      { ...input, senderId: "999" },
+    ])
+      expect(yield* h.account.observeSubscription(other)).toEqual({
+        kind: "unknown",
+      });
+
+    expect(
+      yield* h.account.observeSubscription({ ...input, binding: "old" }),
+    ).toEqual({ kind: "observed" });
+    expect(h.snapshot()).toEqual(before);
+  }),
+);
+
+run(
+  "a webhook reaching an outdated configuration fails instead of being dropped",
+  Effect.fnUntraced(function* (h) {
+    yield* h.construct("revision-two");
+    expect(yield* observe(h, "200").pipe(Effect.flip)).toMatchObject({
+      code: "stale",
+    });
+  }),
+);
+
+run(
   "a recovery alarm defers to operator setup without invalidating its subscription listing",
   Effect.fnUntraced(function* (h) {
     yield* observe(h, "200", "chat_user_banned");
@@ -169,7 +229,7 @@ run(
       recovery: { stage: 1, due: h.now() + 60_000 },
     });
     expect(h.snapshot().grants).toEqual(grants);
-    expect(yield* observe(h)).toBeNull();
+    expect(yield* observe(h)).toEqual({ kind: "observed" });
     expect((yield* h.account.dispatch(old)).kind).toBe("rejected");
     expect(yield* h.enrollment.status(input.session)).toEqual({
       kind: "recovering",

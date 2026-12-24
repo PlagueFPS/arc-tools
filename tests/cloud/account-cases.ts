@@ -19,6 +19,7 @@ import {
   AccountStatus,
   DispatchOutcome,
   SetupResult,
+  SubscriptionAdmission,
 } from "@arctools/twitch/server";
 import { providerTransport } from "@arctools/utils/http";
 import {
@@ -784,18 +785,25 @@ export function registerAccountTests({
       );
 
       if (!subscription) return yield* Effect.die("Missing revocation fixture");
-      yield* rpc(`${u.account}/observe`, Schema.Null, {
-        id: subscription.id,
-        broadcasterId: "300",
-        senderId: "100",
-        binding: yield* subscriptionBinding({
+
+      const revoked = yield* rpc(
+        `${u.account}/observe`,
+        SubscriptionAdmission,
+        {
+          id: subscription.id,
+          broadcasterId: "300",
+          senderId: "100",
+          binding: yield* subscriptionBinding({
+            callback: "https://fixture.invalid/webhooks/twitch",
+            clientId: "fixture-twitch",
+            signingSecret: Redacted.make("CANARY-SIGNING-SECRET"),
+          }),
           callback: "https://fixture.invalid/webhooks/twitch",
-          clientId: "fixture-twitch",
-          signingSecret: Redacted.make("CANARY-SIGNING-SECRET"),
-        }),
-        callback: "https://fixture.invalid/webhooks/twitch",
-        status: "authorization_revoked",
-      });
+          status: "authorization_revoked",
+        },
+      );
+
+      expect(revoked).toEqual({ kind: "observed" });
       expect(
         yield* rpc(
           `${u.account}/dispatch`,
