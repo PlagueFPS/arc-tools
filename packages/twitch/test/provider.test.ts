@@ -15,6 +15,8 @@ import {
   Fiber,
   Effect,
   Layer,
+  Logger,
+  References,
   Match,
   Redacted,
   Schema,
@@ -251,6 +253,67 @@ const nativeFixture = Effect.fnUntraced(function* (
 
   return { requests, provider, input };
 });
+
+test(
+  "a sign-in that asked for no scopes is accepted however Twitch lists them",
+  Effect.gen(function* () {
+    for (const scopes of [null, [], [""]]) {
+      const f = yield* nativeFixture(() =>
+        Response.json({
+          client_id: "native-client",
+          login: "the_owner",
+          user_id: "42",
+          expires_in: 3600,
+          scopes,
+        }),
+      );
+
+      expect(yield* f.provider.validate("token")).toMatchObject({
+        login: "the_owner",
+        user_id: "42",
+      });
+    }
+  }),
+);
+
+test(
+  "a failed token request logs its step and reason without the answer or credentials",
+  Effect.gen(function* () {
+    const logs: string[] = [];
+
+    const logger = Logger.layer([
+      Logger.make(({ message, fiber }) => {
+        logs.push(
+          JSON.stringify([
+            message,
+            fiber.getRef(References.CurrentLogAnnotations),
+          ]),
+        );
+      }),
+    ]);
+
+    const refusal = yield* nativeFixture(() =>
+      Response.json({ message: "canary-answer" }, { status: 403 }),
+    );
+
+    const unusable = yield* nativeFixture(() =>
+      Response.json({ access_token: "canary-answer" }),
+    );
+
+    for (const { provider } of [refusal, unusable]) {
+      const error = yield* provider
+        .exchange("canary-code")
+        .pipe(Effect.flip, Effect.provide(logger));
+
+      expect(error.code).toBe("provider");
+    }
+
+    expect(logs).toHaveLength(2);
+    expect(logs[0]).toContain('{"step":"token","status":403}');
+    expect(logs[1]).toContain('{"step":"token","kind":"body"}');
+    expect(logs.join()).not.toContain("canary");
+  }),
+);
 
 const nativeSubscription = {
   id: "subscription",

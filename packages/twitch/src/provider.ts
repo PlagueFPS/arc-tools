@@ -34,7 +34,10 @@ const Validation = Schema.Struct({
   expires_in: Schema.Int,
   user_id: Schema.optional(bounded(64)),
   login: Schema.optional(bounded(25)),
-  scopes: Schema.NullOr(Schema.Array(bounded(128))),
+  // A token that was granted no scopes can carry one blank entry.
+  scopes: Schema.NullOr(
+    Schema.Array(Schema.String.check(Schema.isMaxLength(128))),
+  ),
 });
 
 const Users = Schema.Struct({
@@ -257,29 +260,52 @@ export const makeProvider = Effect.fnUntraced(function* (
       ? error
       : new AccountError({ code: "provider" });
 
-  const token = Effect.fnUntraced(
-    function* (params: Record<string, string>) {
-      return yield* request(
-        oauth,
-        HttpClientRequest.post("/token").pipe(
-          HttpClientRequest.bodyUrlParams({
-            ...params,
-            client_id: config.clientId,
-            client_secret: Redacted.value(config.clientSecret),
-          }),
-        ),
-        Effect.fnUntraced(function* (response) {
-          const body = yield* readAcceptedJson(response);
+  /** Says in the logs why Twitch gave no usable answer, never what it held. */
+  const refused = (step: "token" | "validate", status: number) =>
+    Effect.logWarning("Twitch refused a token request").pipe(
+      Effect.annotateLogs({ step, status }),
+    );
 
-          return yield* HttpClientResponse.matchStatus(response, {
-            200: () => decodeBody(Token)(body),
-            orElse: () => new AccountError({ code: "provider" }),
-          });
-        }),
+  const tokenError =
+    (step: "token" | "validate") =>
+    <A, R>(effect: Effect.Effect<A, AccountError | ProviderError, R>) =>
+      effect.pipe(
+        Effect.tapErrorTag("ProviderError", ({ kind }) =>
+          Effect.logWarning("Twitch token answer could not be used").pipe(
+            Effect.annotateLogs({ step, kind }),
+          ),
+        ),
+        Effect.mapError(accountError),
       );
-    },
-    (effect) => effect.pipe(Effect.mapError(accountError)),
-  );
+
+  const token = Effect.fnUntraced(function* (params: Record<string, string>) {
+    return yield* request<
+      typeof Token.Type,
+      AccountError | ProviderError,
+      never
+    >(
+      oauth,
+      HttpClientRequest.post("/token").pipe(
+        HttpClientRequest.bodyUrlParams({
+          ...params,
+          client_id: config.clientId,
+          client_secret: Redacted.value(config.clientSecret),
+        }),
+      ),
+      Effect.fnUntraced(function* (response) {
+        const body = yield* readAcceptedJson(response);
+
+        return yield* HttpClientResponse.matchStatus(response, {
+          200: () => decodeBody(Token)(body),
+          orElse: ({ status }) =>
+            Effect.andThen(
+              refused("token", status),
+              new AccountError({ code: "provider" }),
+            ),
+        });
+      }),
+    );
+  }, tokenError("token"));
 
   return TwitchProvider.of({
     mint: token({ grant_type: "client_credentials" }),
@@ -289,28 +315,29 @@ export const makeProvider = Effect.fnUntraced(function* (
         code,
         redirect_uri: config.redirect,
       }),
-    validate: Effect.fnUntraced(
-      function* (token: string) {
-        return yield* request<
-          typeof Validation.Type,
-          AccountError | ProviderError,
-          never
-        >(
-          authenticated(oauth, token, "OAuth"),
-          HttpClientRequest.get("/validate"),
-          Effect.fnUntraced(function* (response) {
-            const body = yield* readAcceptedJson(response);
+    validate: Effect.fnUntraced(function* (token: string) {
+      return yield* request<
+        typeof Validation.Type,
+        AccountError | ProviderError,
+        never
+      >(
+        authenticated(oauth, token, "OAuth"),
+        HttpClientRequest.get("/validate"),
+        Effect.fnUntraced(function* (response) {
+          const body = yield* readAcceptedJson(response);
 
-            return yield* HttpClientResponse.matchStatus(response, {
-              200: () => decodeBody(Validation)(body),
-              401: () => new AccountError({ code: "client" }),
-              orElse: () => new AccountError({ code: "provider" }),
-            });
-          }),
-        );
-      },
-      (effect) => effect.pipe(Effect.mapError(accountError)),
-    ),
+          return yield* HttpClientResponse.matchStatus(response, {
+            200: () => decodeBody(Validation)(body),
+            401: () => new AccountError({ code: "client" }),
+            orElse: ({ status }) =>
+              Effect.andThen(
+                refused("validate", status),
+                new AccountError({ code: "provider" }),
+              ),
+          });
+        }),
+      );
+    }, tokenError("validate")),
     users: Effect.fnUntraced(
       function* (token: string, logins: readonly string[]) {
         return (yield* decodeBody(Users)(
