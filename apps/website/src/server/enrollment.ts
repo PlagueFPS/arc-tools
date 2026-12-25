@@ -1,5 +1,4 @@
 import type { BotOperations } from "@arctools/bot-contracts";
-import { localWebsiteOrigin } from "@arctools/bot-contracts/origins";
 import {
   AccountError,
   EnrollmentNonce,
@@ -18,29 +17,28 @@ import {
   Option,
 } from "effect";
 
+import {
+  cookiePolicy,
+  isSameOrigin,
+  readCookie,
+  setCookie,
+} from "./cookies.js";
 import type { WebsiteUnavailable } from "./errors.js";
 
 export const enrollmentCookie = "__Host-arctools-enrollment";
 
 export const localEnrollmentCookie = "arctools-enrollment-local";
 
-export const enrollmentCookiePolicy = (request: Request) => {
-  const url = new URL(request.url);
+export const enrollmentCookiePolicy = (request: Request) =>
+  cookiePolicy(request, "enrollment");
 
-  if (url.origin === localWebsiteOrigin)
-    return Option.some({ name: localEnrollmentCookie, secure: false });
-
-  if (url.protocol === "https:")
-    return Option.some({ name: enrollmentCookie, secure: true });
-
-  return Option.none<{ readonly name: string; readonly secure: boolean }>();
-};
-
-const headers = {
+export const privateHeaders = {
   "Cache-Control": "no-store",
   "Referrer-Policy": "no-referrer",
   "X-Content-Type-Options": "nosniff",
 };
+
+const headers = privateHeaders;
 
 const BrowserSession = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/));
 
@@ -50,27 +48,13 @@ const readSession = Effect.fnUntraced(function* (request: Request) {
   const policy = enrollmentCookiePolicy(request);
 
   if (Option.isNone(policy)) return yield* new AccountError({ code: "input" });
-  const cookie = request.headers.get("cookie") ?? "";
+  const value = yield* readCookie(request, policy.value);
 
-  if (cookie.length > 4096) return yield* new AccountError({ code: "input" });
+  if (Option.isNone(value)) return Option.none<typeof EnrollmentSession.Type>();
 
-  const values = Arr.filter(
-    Arr.map(Str.split(cookie, ";"), (entry) => Str.trim(entry)),
-    // oxlint-disable-next-line effecttsgo/prefer-effect-string -- Native split preserves the limit argument.
-    (entry) => !!(entry.split("=", 1)[0] === policy.value.name),
+  const valid = yield* Schema.decodeEffect(BrowserSession)(value.value).pipe(
+    Effect.mapError(() => new AccountError({ code: "input" })),
   );
-
-  if (values.length === 0) return Option.none<typeof EnrollmentSession.Type>();
-
-  if (values.length !== 1) return yield* new AccountError({ code: "input" });
-
-  const value = Option.fromNullishOr(values[0]).pipe(
-    Option.map(Str.slice(policy.value.name.length + 1)),
-  );
-
-  const valid = yield* Schema.decodeEffect(BrowserSession)(
-    yield* Effect.fromOption(value, () => new AccountError({ code: "input" })),
-  ).pipe(Effect.mapError(() => new AccountError({ code: "input" })));
 
   return Option.some(
     yield* Schema.decodeEffect(EnrollmentSession)(yield* digest(valid)).pipe(
@@ -127,20 +111,16 @@ export const websiteHttp = <R>(
             headers: { ...headers, Allow: "POST" },
           });
         const url = new URL(request.url);
-        const origin = request.headers.get("origin");
 
         if (
           Option.isNone(enrollmentCookiePolicy(request)) ||
-          !origin ||
-          origin !== url.origin ||
-          (request.headers.has("sec-fetch-site") &&
-            request.headers.get("sec-fetch-site") !== "same-origin")
+          !isSameOrigin(request)
         )
           return new Response(null, { status: 403, headers });
 
         const canonical = canonicalOrigin ? yield* canonicalOrigin : null;
 
-        if (origin !== canonical)
+        if (url.origin !== canonical)
           return new Response(null, { status: 403, headers });
 
         if (
@@ -198,7 +178,10 @@ export const websiteHttp = <R>(
           headers: {
             ...headers,
             Location: location,
-            "Set-Cookie": `${policy.value.name}=${credential}; Path=/${policy.value.secure ? "; Secure" : ""}; HttpOnly; SameSite=Lax; Max-Age=86400`,
+            "Set-Cookie": setCookie(policy.value, credential, {
+              sameSite: "Lax",
+              maxAgeSeconds: 86_400,
+            }),
           },
         });
       },
@@ -342,7 +325,7 @@ export const websiteHttp = <R>(
           .pipe(Effect.timeout(12_000));
 
         return new Response(
-          "<!doctype html><meta name=referrer content=no-referrer><title>ARC Tools authorization</title><p>Authorization recorded. Run setup again in the CLI.</p>",
+          "<!doctype html><meta name=referrer content=no-referrer><title>ARC Tools authorization</title><p>Authorization recorded. Go back to the <a href=/owner>owner page</a> and repair again, or run setup again in the CLI.</p>",
           { headers: { ...headers, "Content-Type": "text/html" } },
         );
       },

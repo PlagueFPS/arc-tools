@@ -88,6 +88,7 @@ const settingDiagnostics = {
     "a lowercase Twitch login of 1 to 25 letters, digits, or underscores; fixture_sender in test mode",
   TWITCH_CHANNEL_LOGINS:
     "comma-separated lowercase Twitch logins; exactly one channel matching the sender in personal mode; up to 32 fixture_ logins in test mode",
+  TWITCH_OWNER_ID: "a numeric Twitch user ID, or omit the setting",
   TWITCH_CLIENT_ID: "a nonempty application ID; fixture-twitch in test mode",
   DISCORD_APPLICATION_ID:
     "a nonempty application ID; fixture-discord in test mode",
@@ -181,6 +182,7 @@ function configurationDiagnostic(
       "DISCORD_BOT_TOKEN",
       "DISCORD_PUBLIC_KEY",
       "OPERATOR_SECRET",
+      "TWITCH_OWNER_ID",
     ] as const) {
       if (paths.includes(key)) return field(key);
     }

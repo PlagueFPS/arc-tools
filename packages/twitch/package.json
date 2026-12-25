@@ -13,7 +13,8 @@
     "./cloudflare": "./src/cloudflare.ts",
     "./testing": "./src/testing.ts",
     "./testing/fixtures": "./test/account-fixture.ts",
-    "./enrollment": "./src/enrollment-contracts.ts"
+    "./enrollment": "./src/enrollment-contracts.ts",
+    "./owner": "./src/owner-contracts.ts"
   },
   "dependencies": {
     "@arctools/utils": "workspace:*",

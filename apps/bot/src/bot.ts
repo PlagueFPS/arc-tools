@@ -37,7 +37,7 @@ import { botOperations } from "./rpc.js";
 import { Tenants } from "./tenant/contracts.js";
 import { TenantBoundaryObserver } from "./tenant/diagnostics.js";
 import { bindTenants } from "./tenant/durable-object.js";
-import { bindAccount, bindEnrollment } from "./twitch.js";
+import { bindAccount, bindEnrollment, bindOwner } from "./twitch.js";
 
 type BotEntrypoint = BotOperations<RuntimeContext> & {
   readonly fetch: HttpEffect<RuntimeContext | Cloudflare.WorkerServices>;
@@ -100,6 +100,9 @@ export const botLayer = <R = never>(
       // oxlint-disable-next-line effecttsgo/strict-effect-provide -- This Worker or Durable Object adapter is the composition root for its runtime services.
       const client = yield* bindAccount.pipe(Effect.provide(bindings));
 
+      // oxlint-disable-next-line effecttsgo/strict-effect-provide -- This Worker or Durable Object adapter is the composition root for its runtime services.
+      const ownerClient = yield* bindOwner.pipe(Effect.provide(bindings));
+
       const enrollmentClient = yield* bindEnrollment.pipe(
         // oxlint-disable-next-line effecttsgo/strict-effect-provide -- This Worker or Durable Object adapter is the composition root for its runtime services.
         Effect.provide(bindings),
@@ -122,6 +125,7 @@ export const botLayer = <R = never>(
         ...botOperations({
           account: client,
           enrollment: enrollmentClient,
+          owner: ownerClient,
           operatorSecret,
         }),
         fetch: Effect.gen(function* () {

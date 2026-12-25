@@ -112,6 +112,15 @@ export const runtimeConfig = Effect.gen(function* () {
 
   const operatorSecret = yield* Config.Redacted("OPERATOR_SECRET");
 
+  // An unset GitHub variable arrives as an empty string.
+  const ownerId = yield* Config.schema(
+    Schema.String.check(Schema.isPattern(/^[0-9]*$/)),
+    "TWITCH_OWNER_ID",
+  ).pipe(
+    Config.withDefault(""),
+    Config.map(Option.liftPredicate((id: string) => id !== "")),
+  );
+
   const identity = yield* Schema.decodeUnknownEffect(EnvironmentConfig)({
     stage,
     applicationStage,
@@ -141,6 +150,7 @@ export const runtimeConfig = Effect.gen(function* () {
     discordBotToken,
     discordPublicKey,
     operatorSecret,
+    ownerId,
   };
 });
 

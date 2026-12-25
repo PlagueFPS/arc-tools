@@ -89,6 +89,23 @@ test(
 );
 
 test(
+  "owner routes run in the Worker and fail closed without the Bot",
+  Effect.gen(function* () {
+    expect((yield* request("/owner")).status).toBe(200);
+    expect((yield* request("/oauth/twitch/owner")).status).toBe(503);
+    expect((yield* request("/api/owner/status")).status).toBe(401);
+    expect((yield* request("/api/owner/repair")).status).toBe(405);
+    expect(
+      (yield* request("/api/owner/repair", { method: "POST" })).status,
+    ).toBe(403);
+    expect(
+      (yield* request("/oauth/twitch/callback?code=x&state=owner.unknown"))
+        .status,
+    ).toBe(400);
+  }),
+);
+
+test(
   "one visitor may start five sign-ins a minute without affecting others",
   Effect.gen(function* () {
     const begin = (address: string) =>
