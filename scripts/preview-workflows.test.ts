@@ -156,6 +156,9 @@ const releaseSecretNames = [
   "CLOUDFLARE_API_TOKEN",
 ] as const;
 
+/** Forwarded like the others, but a release works without them. */
+const optionalReleaseSecretNames = ["METAFORGE_API_KEY"] as const;
+
 const fixtureSecrets = Rec.fromEntries(
   Arr.map(releaseSecretNames, (name) => [name, `fixture-${name}-credential`]),
 );
@@ -168,7 +171,7 @@ const callableRelease = Schema.Struct({
 });
 
 function checkSecretForwarding(caller: typeof Job.Type) {
-  for (const name of releaseSecretNames) {
+  for (const name of [...releaseSecretNames, ...optionalReleaseSecretNames]) {
     if (caller.secrets?.[name] !== expression(`secrets.${name}`))
       throw new Error(`Release caller must forward ${name} by name`);
   }
@@ -260,7 +263,7 @@ describe("workflow event and dependency behavior", () => {
     const caller = job(ci, "release");
     expect(() => checkSecretForwarding(caller)).not.toThrow();
     expect(Rec.keys(caller.secrets ?? {}).sort()).toEqual(
-      [...releaseSecretNames].sort(),
+      [...releaseSecretNames, ...optionalReleaseSecretNames].sort(),
     );
 
     const called = Schema.decodeUnknownSync(callableRelease)(
@@ -268,8 +271,11 @@ describe("workflow event and dependency behavior", () => {
     );
 
     expect(Rec.keys(called.secrets).sort()).toEqual(
-      [...releaseSecretNames].sort(),
+      [...releaseSecretNames, ...optionalReleaseSecretNames].sort(),
     );
+
+    for (const name of optionalReleaseSecretNames)
+      expect(called.secrets[name]?.required).toBeFalse();
 
     for (const name of releaseSecretNames) {
       expect(called.secrets[name]?.required).toBeTrue();

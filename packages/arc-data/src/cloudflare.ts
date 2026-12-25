@@ -1,7 +1,16 @@
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import type { DurableObjectStorageError } from "@alchemy.run/cloudflare/Workers/DurableObjectStorage";
 import { RuntimeContext } from "alchemy/RuntimeContext";
-import { Context, Effect, Layer, Option, Predicate, Schema } from "effect";
+import {
+  Config,
+  Context,
+  Effect,
+  Layer,
+  Option,
+  Predicate,
+  Redacted,
+  Schema,
+} from "effect";
 import { FetchHttpClient } from "effect/http";
 
 import { Suggestion, Suggestions } from "./autocomplete.js";
@@ -130,9 +139,20 @@ export class ArcCacheDO extends Cloudflare.DurableObject<ArcCacheDO>()(
   Effect.gen(function* () {
     const source = yield* Effect.serviceOption(CacheSource);
 
+    // An unset GitHub secret arrives as an empty string.
+    const key = yield* Config.Redacted("METAFORGE_API_KEY").pipe(
+      Config.withDefault(Redacted.make("")),
+      Effect.orDie,
+    );
+
+    const live = Redacted.value(key) === "" ? {} : { apiKey: key };
+
     // oxlint-disable-next-line effecttsgo/return-effect-in-gen -- Alchemy requires a deferred Effect from this first initialization or binding stage.
     return Effect.gen(function* () {
-      const options = Option.isSome(source) ? yield* source.value.options : {};
+      const options = Option.isSome(source)
+        ? yield* source.value.options
+        : live;
+
       const cache = yield* makeCacheRpc(options);
 
       return { read: cache.read, suggest: cache.suggest };

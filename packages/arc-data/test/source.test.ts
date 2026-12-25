@@ -7,13 +7,16 @@ import { createServer } from "node:http";
 
 import {
   Effect,
+  Layer,
   Predicate,
+  Redacted,
   Result,
   Schema,
   SchemaGetter,
   String as Str,
 } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
+import { TestClock } from "effect/testing";
 
 import { DataUnavailable } from "../src/data-service.js";
 import { cachePolicy, makeSource } from "../src/source.js";
@@ -256,4 +259,51 @@ test("source decoding is interrupted by the source timeout", async () => {
   } finally {
     await server.stop();
   }
+});
+
+test("source identifies itself, sends the key, and pauses every request after a 429", async () => {
+  const requests: Record<string, string>[] = [];
+  let status = 429;
+
+  const http = Layer.succeed(
+    HttpClient.HttpClient,
+    HttpClient.make((request) =>
+      Effect.sync(() => {
+        requests.push({ ...request.headers });
+
+        return HttpClientResponse.fromWeb(
+          request,
+          Response.json("ok", { status, headers: { "Retry-After": "120" } }),
+        );
+      }),
+    ),
+  );
+
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const source = yield* makeSource({ apiKey: Redacted.make("test-key") });
+      const traders = source.fetch({ resource: "traders" }, Schema.String);
+
+      const events = source.fetch(
+        { resource: "events-schedule" },
+        Schema.String,
+      );
+
+      yield* Effect.flip(traders);
+      expect(requests).toHaveLength(1);
+      expect(requests[0]).toMatchObject({
+        "user-agent": "arc-tools",
+        "x-api-key": "test-key",
+      });
+
+      status = 200;
+      yield* TestClock.adjust(119_999);
+      yield* Effect.flip(events);
+      expect(requests).toHaveLength(1);
+
+      yield* TestClock.adjust(1);
+      expect(yield* events).toBe("ok");
+      expect(requests).toHaveLength(2);
+    }).pipe(Effect.provide(http), Effect.provide(TestClock.layer())),
+  );
 });
