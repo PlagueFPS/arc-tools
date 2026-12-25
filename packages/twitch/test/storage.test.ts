@@ -5,8 +5,10 @@ import * as Test from "@alchemy.run/test/Bun";
 import { makeAccountStorage } from "@arctools/twitch/cloudflare";
 import {
   BroadcasterId,
+  Deadline,
   DispatchOutcome,
   EnrollmentSession,
+  InstallationId,
 } from "@arctools/twitch/server";
 import {
   AccountState,
@@ -14,6 +16,7 @@ import {
   SharedAccount,
   emptyState,
   joinDirectory,
+  policy,
   splitAccount,
 } from "@arctools/twitch/testing";
 import { RuntimeContext } from "alchemy/RuntimeContext";
@@ -811,5 +814,95 @@ test(
       expect(completed?.retainUntil).toBe(original?.retainUntil);
       expect(h.control.sends).toBe(2);
     }).pipe(Effect.provideService(Clock.Clock, h.clock));
+  }),
+);
+
+test(
+  "a channel that made the bot a moderator or VIP sends past the standard allowance",
+  Effect.gen(function* () {
+    const h = yield* harness();
+    yield* Effect.gen(function* () {
+      yield* h.authorize();
+
+      const reserve = (channel: string, count: number) =>
+        h.store.update((state) => {
+          state.reservations = Array.from({ length: count }, () => ({
+            channel,
+            at: initial - 2_000,
+          }));
+        });
+
+      const send = (attemptId: string, channel = "200") =>
+        h.account
+          .dispatch(h.send(attemptId, channel, initial + 20_000))
+          .pipe(Effect.map(({ kind }) => kind));
+
+      const badges = Effect.fnUntraced(function* (senderElevated?: boolean) {
+        const { subscriptionId } = h.send("source").source;
+
+        return yield* h.account.observeSubscription({
+          id: subscriptionId,
+          broadcasterId: BroadcasterId.make("200"),
+          senderId: "100",
+          binding: "fixture-binding",
+          callback: "https://fixture.invalid/webhooks/twitch",
+          status: "enabled",
+          senderElevated,
+        });
+      });
+
+      yield* reserve("other", 20);
+      expect(yield* send("standard")).toBe("expired");
+      yield* reserve("200", 10);
+      expect(yield* send("standard-share")).toBe("expired");
+
+      expect((yield* badges(true)).kind).toBe("ready");
+      yield* badges();
+      yield* reserve("other", 99);
+      expect(yield* send("elevated")).toBe("sent");
+      yield* reserve("other", 100);
+      expect(yield* send("elevated-full")).toBe("expired");
+      yield* reserve("200", 20);
+      expect(yield* send("elevated-share")).toBe("expired");
+      yield* reserve("other", 20);
+      expect(yield* send("another-channel", "300")).toBe("expired");
+
+      yield* badges(false);
+      expect(yield* send("standard-again")).toBe("expired");
+    }).pipe(Effect.provideService(Clock.Clock, h.clock));
+  }),
+);
+
+test(
+  "the most send attempts the account retains fit their record",
+  Effect.gen(function* () {
+    const memory = yield* keyedStorage();
+    memory.restore(populated());
+    const store = yield* open(memory.storage);
+    const uuid = "00000000-0000-4000-8000-000000000000";
+
+    yield* store.update((state) => {
+      state.attempts = Object.fromEntries(
+        Arr.makeBy(policy.maxAttempts, (index) => [
+          `${index}`.padStart(160, "0"),
+          {
+            kind: "sending" as const,
+            channel: BroadcasterId.make("1234567890"),
+            source: {
+              installationId: InstallationId.make(uuid),
+              subscriptionId: uuid,
+            },
+            fingerprint: Str.repeat(64)("f"),
+            deadline: Deadline.make(initial),
+            retainUntil: initial,
+            owner: uuid,
+            instance: uuid,
+          },
+        ]),
+      );
+    });
+    expect(Object.keys((yield* store.read).attempts)).toHaveLength(
+      policy.maxAttempts,
+    );
   }),
 );

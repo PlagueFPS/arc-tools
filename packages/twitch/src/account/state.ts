@@ -428,7 +428,8 @@ export const policy = {
   enrollmentSessionMs: 86_400_000,
   recoveryMs: [60_000, 300_000, 900_000],
   sweepMs: 900_000,
-  maxAttempts: 64,
+  /** Every send of the elevated allowance, until its record expires. */
+  maxAttempts: 192,
   /**
    * How long a send attempt outlives its deadline. Dispatch refuses expired
    * input, so a record only prevents a duplicate send until then. Keeping it
@@ -443,7 +444,14 @@ export const policy = {
   setupLeaseMs: 120_000,
   hourlyMs: 3_600_000,
   globalWindowMs: 30_000,
-  globalMessages: 20,
+  /**
+   * Twitch's allowances for one account, over `globalWindowMs`. Where the sender
+   * is the broadcaster, a moderator or a VIP it may send until the account has
+   * sent 100. Elsewhere it stops at 20, and every message counts toward both.
+   */
+  messages: { standard: 20, elevated: 100 },
+  /** The most one channel may take of them, so a busy channel leaves room for the others. */
+  channelMessages: { standard: 10, elevated: 20 },
   channelMs: 1_000,
 };
 
@@ -560,22 +568,28 @@ export function reserveAt(
   state: Pick<AccountState, "reservations" | "apiBlockedUntil">,
   channel: string,
   now: number,
+  standing: "standard" | "elevated",
 ): number {
   const recent = Arr.filter(
     state.reservations,
     (entry) => !!(entry.at + policy.globalWindowMs > now),
   );
 
-  const oldest = recent[recent.length - policy.globalMessages];
-  const global = oldest === undefined ? now : oldest.at + policy.globalWindowMs;
+  const own = Arr.filter(recent, (entry) => entry.channel === channel);
 
-  const last = Arr.filter(recent, (entry) => !!(entry.channel === channel)).at(
-    -1,
-  );
+  /** When fewer than `limit` of these sends are still counted. */
+  const free = (sends: typeof recent, limit: number) => {
+    const oldest = sends[sends.length - limit];
+
+    return oldest === undefined ? now : oldest.at + policy.globalWindowMs;
+  };
+
+  const last = own.at(-1);
 
   return Math.max(
     now,
-    global,
+    free(recent, policy.messages[standing]),
+    free(own, policy.channelMessages[standing]),
     last === undefined ? now : last.at + policy.channelMs,
     state.apiBlockedUntil,
   );

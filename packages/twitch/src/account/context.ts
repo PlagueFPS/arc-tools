@@ -11,4 +11,10 @@ export interface AccountContext {
   readonly provider: typeof TwitchProvider.Service;
   readonly rules: ChannelRules;
   readonly gates: ChannelGates;
+  /**
+   * Installations where the sender was last seen as a moderator or VIP. Kept
+   * only in memory: after a restart they send at the standard allowance until
+   * the sender's next message shows its badges again.
+   */
+  readonly elevated: Set<string>;
 }

@@ -29,7 +29,7 @@ import {
  * interrupted send becomes ambiguous instead of being sent again.
  */
 export const dispatchOperation = (
-  { config, store, provider, rules, gates }: AccountContext,
+  { config, store, provider, rules, gates, elevated }: AccountContext,
   { appToken, invalidateSession }: AppCredentials,
   /** Identifies this activation, so an interrupted send is never repeated. */
   instance: string,
@@ -235,7 +235,12 @@ export const dispatchOperation = (
             } as const;
           }
 
-          const retryAt = reserveAt(state, channel.value.id, now);
+          const retryAt = reserveAt(
+            state,
+            channel.value.id,
+            now,
+            elevated.has(valid.source.installationId) ? "elevated" : "standard",
+          );
 
           if (retryAt > now) {
             if (retryAt >= valid.deadline) {

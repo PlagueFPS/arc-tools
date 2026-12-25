@@ -689,7 +689,11 @@ export function registerAccountTests({
           (yield* rpc(
             `${u.account}/dispatch`,
             DispatchOutcome,
-            sendInput(`budget-${i}`, base + i * 1000 + 10_000),
+            sendInput(
+              `budget-${i}`,
+              base + i * 1000 + 10_000,
+              i % 2 === 0 ? "300" : "200",
+            ),
           )).kind,
         ).toBe("sent");
       }

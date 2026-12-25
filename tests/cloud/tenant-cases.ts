@@ -746,7 +746,17 @@ export function registerTenantTests({
           );
 
           event.subscription.id = remote.id;
-          const ignored = yield* signedTwitch(u.bot, event, text);
+
+          // The later commands need the larger allowance of a moderator.
+          const ignored = yield* signedTwitch(
+            u.bot,
+            {
+              ...event,
+              event: { ...event.event, badges: [{ set_id: "moderator" }] },
+            },
+            text,
+          );
+
           expect(ignored.status).toBe(204);
           noTenant(ignored);
         }

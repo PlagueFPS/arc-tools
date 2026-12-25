@@ -1,4 +1,12 @@
-import { Clock, Effect, Option, Predicate, Schema, Array as Arr } from "effect";
+import {
+  Clock,
+  Effect,
+  Option,
+  Predicate,
+  Schema,
+  Struct,
+  Array as Arr,
+} from "effect";
 
 import {
   AccountError,
@@ -22,6 +30,7 @@ export const observeSubscriptionOperation = ({
   store,
   rules,
   gates,
+  elevated,
 }: AccountContext) => {
   const {
     current,
@@ -49,9 +58,12 @@ export const observeSubscriptionOperation = ({
 
   const observe = (
     state: AccountState,
-    { broadcasterLogin, ...input }: SubscriptionDelivery,
+    delivery: SubscriptionDelivery,
     now: number,
   ): SubscriptionAdmission => {
+    const { broadcasterLogin } = delivery;
+    const input = Struct.omit(delivery, ["broadcasterLogin", "senderElevated"]);
+
     if (
       state.sender?.id !== input.senderId ||
       !Arr.some(
@@ -122,6 +134,18 @@ export const observeSubscriptionOperation = ({
     return { kind: "observed" };
   };
 
+  /** The sender's own messages show whether it is a moderator or VIP. */
+  const noteStanding = (
+    { senderElevated }: SubscriptionDelivery,
+    admission: SubscriptionAdmission,
+  ) => {
+    if (admission.kind !== "ready" || senderElevated === undefined) return;
+    const { installationId } = admission.source;
+
+    if (senderElevated) elevated.add(installationId);
+    else elevated.delete(installationId);
+  };
+
   return Effect.fn("TwitchAccount.subscription")(function* (
     input: SubscriptionDelivery,
   ) {
@@ -139,7 +163,11 @@ export const observeSubscriptionOperation = ({
         : Option.none(),
     );
 
-    if (Option.isSome(confirmed)) return confirmed.value;
+    if (Option.isSome(confirmed)) {
+      noteStanding(valid, confirmed.value);
+
+      return confirmed.value;
+    }
 
     // Anything else may depend on a create or removal that is still running.
     const admission = yield* gated(
@@ -153,7 +181,11 @@ export const observeSubscriptionOperation = ({
 
     return yield* Option.match(admission, {
       onNone: () => new AccountError({ code: "stale" }),
-      onSome: (value) => Effect.succeed(value),
+      onSome: (value) => {
+        noteStanding(valid, value);
+
+        return Effect.succeed(value);
+      },
     });
   });
 };
