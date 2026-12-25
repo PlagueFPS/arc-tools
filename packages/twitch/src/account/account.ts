@@ -32,6 +32,7 @@ export const makeAccount = Effect.fnUntraced(function* (config: AccountConfig) {
     provider: yield* TwitchProvider,
     rules: channelRules(config),
     gates: channelGates(),
+    elevated: new Set(),
   };
 
   const { store } = context;

@@ -103,9 +103,16 @@ export const SubscriptionObservation = Schema.Struct({
 
 export type SubscriptionObservation = typeof SubscriptionObservation.Type;
 
-/** A subscription observation as delivered. Chat messages also carry the broadcaster's current login. */
+/**
+ * A subscription observation as delivered. Chat messages also carry the
+ * broadcaster's current login, and one the sender wrote says whether the sender
+ * is a moderator or VIP there.
+ */
 export const SubscriptionDelivery = SubscriptionObservation.mapFields(
-  Struct.assign({ broadcasterLogin: Schema.optional(bounded(25)) }),
+  Struct.assign({
+    broadcasterLogin: Schema.optional(bounded(25)),
+    senderElevated: Schema.optional(Schema.Boolean),
+  }),
 );
 
 export type SubscriptionDelivery = typeof SubscriptionDelivery.Type;

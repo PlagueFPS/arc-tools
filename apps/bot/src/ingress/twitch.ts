@@ -76,6 +76,9 @@ const TwitchEnvelope = Schema.Struct({
       broadcaster_user_id: BroadcasterId,
       broadcaster_user_login: bounded(25),
       chatter_user_id: bounded(64),
+      badges: Schema.optional(
+        Schema.Array(Schema.Struct({ set_id: Schema.String })),
+      ),
       message_id: bounded(128),
       message: Schema.Struct({
         text: Schema.String.check(Schema.isMaxLength(4096)),
@@ -83,6 +86,9 @@ const TwitchEnvelope = Schema.Struct({
     }),
   ),
 });
+
+/** Badges of the people Twitch lets send more messages. */
+const elevatedBadges = ["broadcaster", "moderator", "lead_moderator", "vip"];
 
 /** Handles one EventSub delivery. Every request is verified before it is read. */
 export const twitchHandler = Effect.fnUntraced(function* (
@@ -119,7 +125,14 @@ export const twitchHandler = Effect.fnUntraced(function* (
       Option.flatMap((event) => parseTwitchCommand(event.message.text)),
     );
 
+    const senderBadges =
+      envelope.event?.chatter_user_id === subscription.condition.user_id
+        ? envelope.event.badges
+        : undefined;
+
+    // The account learns the sender's standing from its own messages.
     if (
+      senderBadges === undefined &&
       request.headers["twitch-eventsub-message-type"] === "notification" &&
       subscription.status === "enabled" &&
       envelope.event?.broadcaster_user_id ===
@@ -169,6 +182,9 @@ export const twitchHandler = Effect.fnUntraced(function* (
       broadcasterId,
       broadcasterLogin: envelope.event?.broadcaster_user_login,
       senderId,
+      senderElevated:
+        senderBadges &&
+        Arr.some(senderBadges, ({ set_id }) => elevatedBadges.includes(set_id)),
       status:
         type === "webhook_callback_verification"
           ? "webhook_callback_verification_pending"

@@ -628,9 +628,10 @@ test(
 
       for (let i = 2; i < 19; i++) {
         h.time(initial + i * 1000);
-        expect((yield* h.account.dispatch(h.send(`budget-${i}`))).kind).toBe(
-          "sent",
-        );
+        const channel = i % 2 === 0 ? "300" : "200";
+        expect(
+          (yield* h.account.dispatch(h.send(`budget-${i}`, channel))).kind,
+        ).toBe("sent");
       }
 
       expect(h.control.sends).toBe(20);
@@ -779,7 +780,8 @@ test(
       for (let second = 0; second < 150; second++) {
         const now = initial + second * 1_000;
         h.time(now);
-        waiting.push({ input: h.send(`busy-${second}`), at: now });
+        const channel = second % 2 === 0 ? "200" : "300";
+        waiting.push({ input: h.send(`busy-${second}`, channel), at: now });
         const next: typeof waiting = [];
 
         for (const entry of waiting) {

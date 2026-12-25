@@ -550,6 +550,52 @@ describe("signed HttpApi ingress", () => {
     ),
   );
   test(
+    "the bot's own messages tell the account whether it is a moderator or VIP",
+    Effect.scoped(
+      Effect.gen(function* () {
+        const f = yield* fixture();
+        const event = twitchEvent("own", "a reply");
+
+        const say = (chatter: string, badges: string[]) =>
+          f.twitch({
+            ...event,
+            event: {
+              ...event.event,
+              chatter_user_id: chatter,
+              badges: Arr.map(badges, (set_id) => ({
+                set_id,
+                id: "1",
+                info: "",
+              })),
+            },
+          });
+
+        yield* say("100", ["premium", "moderator"]);
+        yield* say("100", ["vip"]);
+        yield* say("100", ["premium"]);
+        yield* say("300", ["moderator"]);
+
+        // The viewer's message is ordinary chat on a confirmed subscription.
+        expect(
+          Arr.map(f.observations, ({ senderElevated }) => senderElevated),
+        ).toEqual([true, true, false]);
+
+        const viewer = yield* fixture();
+        yield* viewer.twitch({
+          ...event,
+          event: {
+            ...event.event,
+            chatter_user_id: "300",
+            badges: [{ set_id: "moderator", id: "1", info: "" }],
+          },
+        });
+        expect(viewer.observations).toHaveLength(1);
+        expect(viewer.observations[0]?.senderElevated).toBeUndefined();
+        expect(f.admissions).toEqual([]);
+      }),
+    ),
+  );
+  test(
     "Twitch validates signed subscription and event context before tenant allocation",
     Effect.scoped(
       Effect.gen(function* () {
