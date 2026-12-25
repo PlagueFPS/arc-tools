@@ -147,7 +147,7 @@ export ARC_BUILD_REVISION="$(git rev-parse HEAD)"
 bun --env-file=.env.staging run sync:discord --stage staging --endpoint "$ARC_BOT_URL" --revision "$ARC_BUILD_REVISION" --wait
 ```
 
-The shell must already export `ARC_BOT_URL` and `ARC_BUILD_REVISION` for those argument expansions. Alternatively replace the two arguments with the actual public origin and exact commit. Bun loads the script's application ID and bot token from the protected file or environment. `--wait` bounds readiness polling to 60 attempts over at most 60 seconds; it does not bypass the revision fence. Serialize manual registration with releases for the same application.
+The shell must already export `ARC_BOT_URL` and `ARC_BUILD_REVISION` for those argument expansions. Alternatively replace the two arguments with the actual public origin and exact commit. Bun loads the script's application ID and bot token from the protected file or environment. `--wait` bounds readiness polling to 60 attempts over at most 60 seconds; it does not bypass the revision fence. Right after a deployment some requests can still reach the previous release, so with `--wait` each later revision check also waits up to 15 seconds for the new one. Serialize manual registration with releases for the same application.
 
 ### Repair command registration without deployment
 

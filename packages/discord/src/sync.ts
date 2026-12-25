@@ -413,6 +413,8 @@ export const syncCommands = Effect.fn("Discord.sync")(function* (
     readonly api?: string;
     readonly desired?: RemoteCommands;
     readonly checkOnly?: boolean;
+    /** Waits out requests that still reach the previous release after a deployment. */
+    readonly wait?: boolean;
   } = {},
 ) {
   const client = yield* HttpClient.HttpClient;
@@ -425,6 +427,21 @@ export const syncCommands = Effect.fn("Discord.sync")(function* (
     ? yield* digest(canonicalManifest(desired))
     : yield* manifestHash;
 
+  const checkRelease = (
+    phase: typeof Phase.Type,
+    attempt: number,
+    deadline: number,
+  ) =>
+    readHealth(client, release, hash, phase, attempt, deadline).pipe(
+      Effect.retry({
+        while: (error) =>
+          Predicate.isTagged(error, "SyncError") &&
+          error.code === "stale-release",
+        schedule: Schedule.spaced("1 second"),
+        times: options.wait ? 15 : 0,
+      }),
+    );
+
   let changed = false;
 
   return yield* withRetries(
@@ -433,7 +450,7 @@ export const syncCommands = Effect.fn("Discord.sync")(function* (
         operation: "read" | "overwrite" | "readback",
         phase: typeof Phase.Type,
       ) {
-        yield* readHealth(client, release, hash, phase, attempt, deadline);
+        yield* checkRelease(phase, attempt, deadline);
 
         return yield* call(
           discord,
@@ -467,9 +484,11 @@ export const syncCommands = Effect.fn("Discord.sync")(function* (
           );
       }
 
-      yield* readHealth(client, release, hash, "after", attempt, deadline);
+      yield* checkRelease("after", attempt, deadline);
 
       return { changed, drift: false, hash };
     }),
+    3,
+    options.wait ? 60_000 : 30_000,
   );
 }, Effect.scoped);

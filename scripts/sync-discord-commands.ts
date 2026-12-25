@@ -76,13 +76,16 @@ try {
         values.wait,
       );
 
-      const result = yield* syncCommands({
-        stage,
-        revision,
-        endpoint: endpoint.origin,
-        applicationId,
-        token,
-      });
+      const result = yield* syncCommands(
+        {
+          stage,
+          revision,
+          endpoint: endpoint.origin,
+          applicationId,
+          token,
+        },
+        { wait: values.wait ?? false },
+      );
 
       yield* Console.info(
         yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))({
