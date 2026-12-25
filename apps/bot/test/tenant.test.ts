@@ -332,19 +332,21 @@ describe("Tenant durable behavior", () => {
       }),
     );
   test(
-    "eight active reservations reject overload without evicting a live replay record",
+    "a full set of active commands rejects overload without evicting a live replay record",
     Effect.gen(function* () {
       const fixture = yield* tenantFixture();
       const tenant = yield* fixture.construct();
 
-      for (let n = 0; n < 8; n++)
+      for (let n = 0; n < tenantPolicy.active.twitch; n++)
         yield* tenant.acceptTwitch(twitchReceipt(`work-${n}`));
       expect(
         yield* tenant
           .acceptTwitch(twitchReceipt("overflow"))
           .pipe(Effect.result),
       ).toMatchObject(Result.fail({ code: "capacity" }));
-      expect(Rec.keys(fixture.snapshot().works)).toHaveLength(8);
+      expect(Rec.keys(fixture.snapshot().works)).toHaveLength(
+        tenantPolicy.active.twitch,
+      );
       expect(fits(fixture.snapshot())).toBeTrue();
     }),
   );

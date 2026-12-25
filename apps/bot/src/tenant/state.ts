@@ -21,7 +21,11 @@ import { Invocation } from "./contracts.js";
 
 export const tenantPolicy = {
   retained: 1024,
-  active: 8,
+  /**
+   * Commands accepted but not finished. A Twitch channel sends one message a
+   * second and a reply lasts ten, so more than ten could not be answered.
+   */
+  active: { twitch: 10, discord: 32 },
   rowBytes: 120 * 1024,
   reservation: 8 * 1024,
   retentionMs: 600_000,
@@ -163,11 +167,16 @@ export function reclaim(state: TenantState, now: number) {
 
 export function fits(state: TenantState) {
   const works = Rec.values(state.works);
+  const active = Arr.filter(works, (work) => work.kind !== "terminal");
 
   return (
     works.length <= tenantPolicy.retained &&
-    Arr.filter(works, (work) => !!(work.kind !== "terminal")).length <=
-      tenantPolicy.active
+    Arr.every(
+      ["twitch", "discord"] as const,
+      (transport) =>
+        Arr.filter(active, (work) => work.transport === transport).length <=
+        tenantPolicy.active[transport],
+    )
   );
 }
 
