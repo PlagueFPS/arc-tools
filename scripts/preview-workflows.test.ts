@@ -153,7 +153,6 @@ const releaseSecretNames = [
   "TWITCH_CLIENT_SECRET",
   "TWITCH_SIGNING_SECRET",
   "DISCORD_BOT_TOKEN",
-  "OPERATOR_SECRET",
   "CLOUDFLARE_API_TOKEN",
 ] as const;
 
@@ -656,7 +655,6 @@ describe("Discord release preflight and sync-only recovery", () => {
       TWITCH_CLIENT_SECRET: undefined,
       TWITCH_SIGNING_SECRET: undefined,
       CLOUDFLARE_API_TOKEN: undefined,
-      OPERATOR_SECRET: undefined,
       ARC_WEBSITE_URL: undefined,
     };
 

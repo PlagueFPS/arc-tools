@@ -33,7 +33,6 @@ import {
 import { BotApi } from "../src/api.js";
 import { ConfirmedSubscriptions } from "../src/ingress/confirmed-subscriptions.js";
 import { ingressHandlers } from "../src/ingress/handlers.js";
-import { operatorHandlers } from "../src/operator/handlers.js";
 import { Tenants } from "../src/tenant/contracts.js";
 import { TenantStore } from "../src/tenant/state.js";
 import { makeTenant } from "../src/tenant/tenant.js";
@@ -139,9 +138,6 @@ const fixture = Effect.fnUntraced(function* (worker: number) {
             }),
           ),
         ),
-      ),
-      Layer.provide(
-        operatorHandlers(identity.stage, Redacted.make("operator")),
       ),
       Layer.provide(
         ingressHandlers({

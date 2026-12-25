@@ -76,8 +76,7 @@ export const bindEnrollment = Effect.gen(function* () {
 });
 
 export const bindOwner = Effect.gen(function* () {
-  const { identity, ownerId, operatorSecret, ...secrets } =
-    yield* runtimeConfig;
+  const { identity, ownerId, ...secrets } = yield* runtimeConfig;
 
   const accounts = yield* bindAccount;
   const origin = yield* bindBotOrigin;
@@ -113,7 +112,6 @@ export const bindOwner = Effect.gen(function* () {
           clientId: identity.twitchClientId,
           clientSecret: secrets.twitchClientSecret,
           redirect,
-          operator: yield* digest(Redacted.value(operatorSecret)),
         }).pipe(
           Layer.provide(provider),
           Layer.provide(Layer.succeed(TwitchAccount, yield* accounts)),

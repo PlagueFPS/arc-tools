@@ -41,7 +41,6 @@ const fixtureEnv = {
   DISCORD_APPLICATION_ID: "fixture-discord",
   DISCORD_BOT_TOKEN: "fixture-token",
   DISCORD_PUBLIC_KEY: Str.repeat(64)("a"),
-  OPERATOR_SECRET: "fixture-operator",
 };
 
 afterEach(async () => {
@@ -231,7 +230,7 @@ describe("local settings", () => {
     const local = await localSettings(envFile, {});
     expect(local.settings.websiteOrigin).toBe("http://localhost:3000");
     expect(local.env.ARC_WEBSITE_URL).toBe("http://localhost:3000");
-    expect(plan("setup", local.settings)[1]).toContain(fixtureEnv.ARC_BOT_URL);
+    expect(plan("sync", local.settings)[0]).toContain(fixtureEnv.ARC_BOT_URL);
 
     for (const website of [
       "http://localhost:3001",
@@ -266,30 +265,19 @@ describe("local package aliases", () => {
 
     await writeFile(join(fixture.directory, ".env.local"), dotenv(bot));
 
-    for (const alias of [
-      "dev:local",
-      "setup:local",
-      "status:local",
-      "sync:discord:local",
-    ]) {
+    for (const alias of ["dev:local", "sync:discord:local"]) {
       expect((await fixture.run(alias, fixtureEnv)).code).toBe(0);
     }
 
     const calls = await fixture.calls();
-    expect(Arr.map(calls, (call) => call.kind)).toEqual([
-      "dev",
-      "sync",
-      "ops",
-      "ops",
-      "sync",
-    ]);
+    expect(Arr.map(calls, (call) => call.kind)).toEqual(["dev", "sync"]);
 
     for (const call of calls) expect(call.env).toEqual(bot);
     expect(calls[0]?.args).toContain("local-fixture");
-    expect(calls[2]?.args).toContain(bot.ARC_BOT_URL);
+    expect(calls[1]?.args).toContain(bot.ARC_BOT_URL);
   });
 
-  test("changing only the file twice updates every child, setup orders sync before private OAuth output, and all aliases work", async () => {
+  test("changing only the file twice updates every child, and both aliases work", async () => {
     const fixture = await launcherFixture();
 
     const stale = {
@@ -299,7 +287,6 @@ describe("local package aliases", () => {
       ARC_BOT_URL: "https://stale.invalid",
       ARC_BUILD_REVISION: "stale-revision",
       ALCHEMY_PROFILE: "stale-profile",
-      OPERATOR_SECRET: "stale-operator",
       DISCORD_BOT_TOKEN: "stale-token",
     };
 
@@ -309,44 +296,31 @@ describe("local package aliases", () => {
         dotenv({ ...fixtureEnv, ARC_BOT_URL: origin }),
       );
 
-      for (const alias of [
-        "dev:local",
-        "setup:local",
-        "status:local",
-        "sync:discord:local",
-      ]) {
+      for (const alias of ["dev:local", "sync:discord:local"]) {
         const result = await fixture.run(alias, stale);
         expect(result.code).toBe(0);
-        expect(result.output).not.toContain("fixture-operator");
+        expect(result.output).not.toContain("fixture-token");
 
         if (alias === "dev:local") {
           expect(result.output).toContain(`${origin}/interactions/discord`);
           expect(result.output).toContain(
             `${fixtureEnv.ARC_WEBSITE_URL}/oauth/twitch/callback`,
           );
+          expect(result.output).toContain(
+            `${fixtureEnv.ARC_WEBSITE_URL}/owner`,
+          );
         }
-
-        if (alias === "setup:local")
-          expect(
-            Str.endsWith("fixture-private-oauth-link")(Str.trim(result.output)),
-          ).toBeTrue();
       }
 
       const calls = await fixture.calls();
-      const latest = calls.slice(-5);
-      expect(Arr.map(latest, (call) => call.kind)).toEqual([
-        "dev",
-        "sync",
-        "ops",
-        "ops",
-        "sync",
-      ]);
+      const latest = calls.slice(-2);
+      expect(Arr.map(latest, (call) => call.kind)).toEqual(["dev", "sync"]);
 
       for (const call of latest) {
         expect(call.env).toEqual({ ...fixtureEnv, ARC_BOT_URL: origin });
         expect(call.cwd).toBe(fixture.directory);
         expect(call.execPath).toBe(process.execPath);
-        expect(call.args).not.toContain("fixture-operator");
+        expect(call.args).not.toContain("fixture-token");
         expect(call.args).toContain("local-fixture");
       }
 
@@ -368,23 +342,6 @@ describe("local package aliases", () => {
         "fixture-revision",
         "--wait",
       ]);
-      expect(latest[2]?.args).toEqual([
-        "setup",
-        "--stage",
-        "local-fixture",
-        "--endpoint",
-        origin,
-      ]);
-      expect(latest[3]?.args).toEqual([
-        "status",
-        "--stage",
-        "local-fixture",
-        "--endpoint",
-        origin,
-        "--discord",
-        "--revision",
-        "fixture-revision",
-      ]);
     }
   }, 30000);
 
@@ -405,14 +362,13 @@ export const runtimeConfig = Effect.die(new Error("CANARY-internal-secret"));`,
     expect(await fixture.calls()).toEqual([]);
   });
 
-  test("first failure propagates and setup never starts the second child", async () => {
+  test("a failing child's exit code propagates", async () => {
     const fixture = await launcherFixture();
-    const result = await fixture.run("setup:local", { FAIL_SYNC: "23" });
+    const result = await fixture.run("sync:discord:local", { FAIL_SYNC: "23" });
     expect(result.code).toBe(23);
     expect(Arr.map(await fixture.calls(), (call) => call.kind)).toEqual([
       "sync",
     ]);
-    expect(result.output).not.toContain("fixture-private-oauth-link");
   });
 
   test("invalid config, missing file, unknown actions, and extra args run no children and hide values", async () => {
@@ -456,7 +412,7 @@ export const runtimeConfig = Effect.die(new Error("CANARY-internal-secret"));`,
         join(fixture.directory, ".env.local"),
         dotenv({ ...fixtureEnv, ...change }),
       );
-      const result = await fixture.run("setup:local");
+      const result = await fixture.run("sync:discord:local");
       expect(result.code).toBe(1);
       expect(result.output).toContain("Invalid local configuration");
       expect(result.output).not.toContain("CANARY");
@@ -472,13 +428,13 @@ export const runtimeConfig = Effect.die(new Error("CANARY-internal-secret"));`,
     expect(missingSetting.output).toContain("64 hexadecimal");
 
     await rm(join(fixture.directory, ".env.local"));
-    const missing = await fixture.run("setup:local");
+    const missing = await fixture.run("sync:discord:local");
     expect(missing.code).toBe(1);
     expect(missing.output).toContain("Cannot read .env.local");
 
     for (const args of [
       ["unknown"],
-      ["setup", "--stage", "local-fixture"],
+      ["sync", "--stage", "local-fixture"],
       [],
     ]) {
       expect(() => localAction(args)).toThrow("without extra arguments");
@@ -492,6 +448,27 @@ export const runtimeConfig = Effect.die(new Error("CANARY-internal-secret"));`,
 });
 
 describe("sequential local runner", () => {
+  test("the first failure stops the remaining children", async () => {
+    const directory = await temporary();
+    const log = join(directory, "started");
+
+    const code = await runPlan(
+      [
+        [process.execPath, "--no-env-file", "-e", "process.exit(23)"],
+        [
+          process.execPath,
+          "--no-env-file",
+          "-e",
+          `await Bun.write(${JSON.stringify(log)}, 'second');`,
+        ],
+      ],
+      { cwd: directory, env: {} },
+    );
+
+    expect(code).toBe(23);
+    expect(await Bun.file(log).exists()).toBeFalse();
+  });
+
   test("successful children finish before the next child starts", async () => {
     const directory = await temporary();
     const log = join(directory, "order");
@@ -524,12 +501,12 @@ describe("sequential local runner", () => {
     { signal: "SIGINT", hold: "graceful", group: true },
     { signal: "SIGTERM", hold: "stubborn", group: false },
   ] as const) {
-    test(`${group ? "process group" : "direct"} ${signal} stops a ${hold} child and its descendant, exits, and skips setup's next step`, async () => {
+    test(`${group ? "process group" : "direct"} ${signal} stops a ${hold} child and its descendant, and exits`, async () => {
       const fixture = await launcherFixture();
 
       const child = spawn(
         process.execPath,
-        ["run", "scripts/local.ts", "setup"],
+        ["run", "scripts/local.ts", "sync"],
         {
           cwd: fixture.directory,
           env: {
@@ -623,7 +600,7 @@ async function launcherFixture() {
 
   const child = `
 import { appendFile } from 'node:fs/promises';
-const kind = import.meta.path.includes('sync-discord') ? 'sync' : import.meta.path.includes('ops.ts') ? 'ops' : 'dev';
+const kind = import.meta.path.includes('sync-discord') ? 'sync' : 'dev';
 await appendFile(process.env.CAPTURE, JSON.stringify({ kind, args: process.argv.slice(2), cwd: process.cwd(), execPath: process.execPath, env: Object.fromEntries(${JSON.stringify(Rec.keys(fixtureEnv))}.map(key => [key, process.env[key]])) }) + '\\n');
 if (kind === 'sync' && process.env.FAIL_SYNC) process.exit(Number(process.env.FAIL_SYNC));
 if (kind === 'sync' && process.env.HOLD_SYNC) {
@@ -632,11 +609,10 @@ if (kind === 'sync' && process.env.HOLD_SYNC) {
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { grandchild.exited.then(() => { if (process.env.HOLD_SYNC !== 'stubborn') process.exit(0); }); });
   await Bun.write('ready', JSON.stringify([process.pid, grandchild.pid]));
   setInterval(() => {}, 1000);
-} else if (kind === 'ops' && process.argv[2] === 'setup') console.info('fixture-private-oauth-link');
+}
 `;
 
   for (const path of [
-    "scripts/ops.ts",
     "scripts/sync-discord-commands.ts",
     "node_modules/alchemy/bin/cli.js",
   ])

@@ -9,8 +9,7 @@ import {
   type TwitchAccount,
   type TwitchEnrollment,
 } from "@arctools/twitch/server";
-import { digest } from "@arctools/utils/http";
-import { Effect, Redacted, Schema, Struct } from "effect";
+import { Effect, Option, Schema, Struct } from "effect";
 
 const OperatorCompletion = OAuthCompletion.mapFields(Struct.omit(["operator"]));
 
@@ -25,7 +24,8 @@ export const botOperations = <R>(clients: {
   readonly account: Effect.Effect<typeof TwitchAccount.Service, never, R>;
   readonly enrollment: Effect.Effect<typeof TwitchEnrollment.Service, never, R>;
   readonly owner: Effect.Effect<typeof TwitchOwner.Service, never, R>;
-  readonly operatorSecret: Redacted.Redacted<string>;
+  /** The owner whose repair requested the authorizations being completed. */
+  readonly ownerId: Option.Option<string>;
 }) => ({
   enrollmentBegin: Effect.fnUntraced(function* (
     input: Parameters<BotOperations["enrollmentBegin"]>[0],
@@ -70,9 +70,14 @@ export const botOperations = <R>(clients: {
       Effect.mapError(() => new AccountError({ code: "input" })),
     );
 
+    const operator = yield* Effect.fromOption(
+      clients.ownerId,
+      () => new AccountError({ code: "state" }),
+    );
+
     return yield* (yield* clients.account).completeOAuth({
       ...valid,
-      operator: yield* digest(Redacted.value(clients.operatorSecret)),
+      operator,
     });
   }),
   ownerBegin: Effect.fnUntraced(function* (state: string) {

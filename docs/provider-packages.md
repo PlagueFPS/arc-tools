@@ -23,7 +23,7 @@ The catalog is the source for recognized command names and Discord registration 
 
 `@arctools/discord/install` exports `guildInstallUrl({ applicationId })`. It returns an Effect that validates the public application ID with Schema and builds a guild installation link with the `bot` and `applications.commands` scopes, guild installation context, and zero additional bot permissions. Invalid IDs fail with `DiscordInstallError`. The export supports browsers with Effect and imports no server code.
 
-`@arctools/discord/server` supplies the desired command manifest, its canonical hash, release readiness checks, and synchronization. Synchronization retains stage, revision, and manifest fencing, rate handling, and verified readback. Operator and release scripts use this export. Installing into a guild does not register commands; the release workflow publishes global commands for the application.
+`@arctools/discord/server` supplies the desired command manifest, its canonical hash, release readiness checks, and synchronization. Synchronization retains stage, revision, and manifest fencing, rate handling, and verified readback. Release scripts use this export. Installing into a guild does not register commands; the release workflow publishes global commands for the application.
 
 ## Twitch account ownership
 
@@ -33,7 +33,7 @@ The `TwitchAccountDO` declaration stays in `apps/bot/src/twitch.ts`, under the r
 
 A tenant asks the account to dispatch a persisted part with its original deadline and stable attempt ID. It does not refresh credentials, create subscriptions, reserve provider capacity, or send through a second path.
 
-Public enrollment uses this same owner. Its HTTP routes remain on the bot origin. The website can navigate to the enrollment entry point without handling an operator secret, Twitch client secret, or access token. See the operator guide for setup and enrollment requirements.
+Public enrollment uses this same owner. Its HTTP routes remain on the bot origin. The website can navigate to the enrollment entry point without handling a Twitch client secret or access token. See the operator guide for setup and enrollment requirements.
 
 The [channel storage design](twitch-channel-storage.md) describes the first unit of issue #20, its fresh-start authorization steps, and the remaining work before removing the admission ceiling.
 

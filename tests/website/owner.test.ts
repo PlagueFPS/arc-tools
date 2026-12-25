@@ -131,7 +131,6 @@ const fixture = Effect.fnUntraced(function* (
         clientId: "client",
         clientSecret: Redacted.make("client-secret"),
         redirect: `${site}/oauth/twitch/callback`,
-        operator: "operator-digest",
         ...changes,
       }).pipe(
         Layer.provide(Layer.succeed(TwitchProvider, provider)),
@@ -147,7 +146,7 @@ const fixture = Effect.fnUntraced(function* (
         account: Effect.succeed(account),
         enrollment: Effect.die("The owner page never enrolls a channel"),
         owner: Effect.succeed(owner),
-        operatorSecret: Redacted.make("operator"),
+        ownerId: Option.some("42"),
       }),
     ),
     Effect.succeed(site),
@@ -396,7 +395,7 @@ describe("owner actions", () => {
           { login: "bot_account", role: "bot", url: authorizeBot },
         ],
       });
-      expect(f.control.setups).toEqual(["operator-digest"]);
+      expect(f.control.setups).toEqual(["42"]);
 
       f.control.failSetup = true;
       expect(

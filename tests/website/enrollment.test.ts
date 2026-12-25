@@ -7,7 +7,6 @@ import * as Test from "@alchemy.run/test/Bun";
 import { Suggestions } from "@arctools/arc-data/autocomplete";
 import {
   AccountStatus,
-  AccountError,
   EnrollmentStatus,
   TwitchAccount,
   subscriptionBinding,
@@ -19,7 +18,6 @@ import {
   initial,
 } from "@arctools/twitch/testing/fixtures";
 import { cryptoLayer } from "@arctools/utils/crypto";
-import { digest } from "@arctools/utils/http";
 import {
   Clock,
   Deferred,
@@ -41,7 +39,6 @@ import { BotApi } from "../../apps/bot/src/api.js";
 import { EnvironmentConfig } from "../../apps/bot/src/config.js";
 import { ConfirmedSubscriptions } from "../../apps/bot/src/ingress/confirmed-subscriptions.js";
 import { ingressHandlers } from "../../apps/bot/src/ingress/handlers.js";
-import { operatorHandlers } from "../../apps/bot/src/operator/handlers.js";
 import { discordResponse } from "../../apps/bot/src/presentation.js";
 import { botOperations } from "../../apps/bot/src/rpc.js";
 import { Tenants } from "../../apps/bot/src/tenant/contracts.js";
@@ -76,7 +73,6 @@ const identity = Schema.decodeUnknownSync(EnvironmentConfig)({
 
 const fixture = Effect.fnUntraced(function* (
   enrollmentDelayMs = 0,
-  setupCapacity = false,
   websiteOrigin = "https://website.fixture.invalid",
 ) {
   const h = yield* harness(identity);
@@ -111,7 +107,6 @@ const fixture = Effect.fnUntraced(function* (
         ),
       ),
     ),
-    Layer.provide(operatorHandlers(identity.stage, Redacted.make("operator"))),
     Layer.provide(
       ingressHandlers({
         identity,
@@ -121,14 +116,7 @@ const fixture = Effect.fnUntraced(function* (
         discordPublicKey,
       }),
     ),
-    Layer.provide(
-      Layer.succeed(TwitchAccount, {
-        ...account.service,
-        setup: setupCapacity
-          ? () => new AccountError({ code: "capacity" })
-          : account.service.setup,
-      }),
-    ),
+    Layer.provide(Layer.succeed(TwitchAccount, account.service)),
     Layer.provide(
       Layer.succeed(Tenants, {
         acceptTwitch: (input) =>
@@ -168,7 +156,7 @@ const fixture = Effect.fnUntraced(function* (
             ),
         }),
         owner: Effect.die("Enrollment never uses the owner client"),
-        operatorSecret: Redacted.make("operator"),
+        ownerId: Option.some("42"),
       }),
     ),
     Effect.succeed(websiteOrigin),
@@ -523,9 +511,9 @@ for (const websiteOrigin of [
   test(
     `operator callback at ${websiteOrigin} ignores enrollment cookies and public state never enters operator completion`,
     Effect.gen(function* () {
-      const f = yield* fixture(0, false, websiteOrigin);
+      const f = yield* fixture(0, websiteOrigin);
       yield* Effect.gen(function* () {
-        const setup = yield* f.account.service.setup(yield* digest("operator"));
+        const setup = yield* f.account.service.setup("42");
 
         for (const [index, auth] of setup.authorizations.entries()) {
           const state = new URL(auth.url).searchParams.get("state") ?? "";
@@ -649,40 +637,6 @@ test(
 );
 
 test(
-  "operator setup maps account capacity to an actionable conflict response",
-  Effect.gen(function* () {
-    const f = yield* fixture(0, true);
-
-    const response = yield* Effect.promise(() =>
-      f.app.handler(
-        new Request(`${origin}/ops/setup`, {
-          method: "POST",
-          headers: {
-            authorization: "Bearer operator",
-            "Content-Type": "application/json",
-          },
-          body: Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))({
-            stage: identity.stage,
-          }),
-        }),
-      ),
-    );
-
-    expect(response.status).toBe(409);
-    expect(response.headers.get("content-type")).toBe(
-      "application/problem+json",
-    );
-    expect(yield* Effect.promise(() => response.json())).toEqual({
-      error: "channel-capacity-exceeded",
-      type: "urn:arctools:problem:operator-capacity-exceeded",
-      title: "The channel capacity has been exceeded.",
-      status: 409,
-    });
-    privateHeaders(response);
-  }),
-);
-
-test(
   "Website HEAD never creates an intent and Bot rejects removed browser endpoints",
   Effect.gen(function* () {
     const f = yield* fixture();
@@ -715,7 +669,7 @@ test(
 test(
   "localhost HTTP enrollment completes with its own HttpOnly cookie and preserves denial and replay fencing",
   Effect.gen(function* () {
-    const f = yield* fixture(0, false, "http://localhost:3000");
+    const f = yield* fixture(0, "http://localhost:3000");
     yield* Effect.gen(function* () {
       yield* f.h.authorize(f.account.service);
       const begun = yield* f.begin();
@@ -758,7 +712,7 @@ test(
 test(
   "local enrollment cookies never authorize HTTPS or other HTTP origins and HTTPS cookies never authorize HTTP localhost",
   Effect.gen(function* () {
-    const f = yield* fixture(0, false, "http://localhost:3000");
+    const f = yield* fixture(0, "http://localhost:3000");
     yield* f.h
       .authorize(f.account.service)
       .pipe(Effect.provideService(Clock.Clock, f.h.clock));
@@ -819,7 +773,7 @@ for (const origin of [
   test(
     `account rejects noncanonical HTTP OAuth redirect origin ${origin}`,
     Effect.gen(function* () {
-      const f = yield* fixture(0, false, origin);
+      const f = yield* fixture(0, origin);
 
       const error = yield* f.account.service
         .setup("operator-digest")
@@ -876,7 +830,7 @@ test(
             account: Effect.succeed(restored.service),
             enrollment: Effect.succeed(restored.enrollment),
             owner: Effect.die("Enrollment never uses the owner client"),
-            operatorSecret: Redacted.make("operator"),
+            ownerId: Option.some("42"),
           }),
         ),
         Effect.succeed("https://website.fixture.invalid"),

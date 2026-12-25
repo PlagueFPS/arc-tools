@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 
 import { EnrollmentSession } from "@arctools/twitch/server";
-import { Effect, Redacted, String as Str } from "effect";
+import { Effect, Option, String as Str } from "effect";
 
 import { botOperations } from "../src/rpc.js";
 
@@ -9,7 +9,7 @@ const operations = botOperations({
   account: Effect.die("Invalid RPC must not resolve the account client"),
   enrollment: Effect.die("Invalid RPC must not resolve the enrollment client"),
   owner: Effect.die("Invalid RPC must not resolve the owner client"),
-  operatorSecret: Redacted.make("controlled-operator"),
+  ownerId: Option.some("42"),
 });
 
 for (const [label, operation] of [
@@ -50,3 +50,18 @@ for (const [label, operation] of [
     expect(error.code).toBe("input");
   });
 }
+
+test("Bot completes no setup authorization when no owner is configured", async () => {
+  const { completeOperatorOAuth } = botOperations({
+    account: Effect.die("Without an owner nobody can have asked for it"),
+    enrollment: Effect.die("Setup never uses the enrollment client"),
+    owner: Effect.die("Completion never uses the owner client"),
+    ownerId: Option.none(),
+  });
+
+  const error = await Effect.runPromise(
+    Effect.flip(completeOperatorOAuth({ state: "state", code: "code" })),
+  );
+
+  expect(error.code).toBe("state");
+});

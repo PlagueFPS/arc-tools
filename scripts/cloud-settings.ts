@@ -70,7 +70,7 @@ export function syntheticEnvironment(
     DISCORD_BOT_TOKEN: "fixture-token",
     DISCORD_PUBLIC_KEY:
       "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
-    OPERATOR_SECRET: "fixture-operator",
+    TWITCH_OWNER_ID: "900",
   };
 
   cloudSettings(env);

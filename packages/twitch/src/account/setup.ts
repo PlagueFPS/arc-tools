@@ -26,7 +26,7 @@ import {
 import type { AccountStatusEffect } from "./status.js";
 
 /**
- * The operator's setup: resolves the configured logins, returns the Twitch
+ * The owner's setup: resolves the configured logins, returns the Twitch
  * authorizations still needed, and creates subscriptions once none are.
  */
 export const setupOperation = (

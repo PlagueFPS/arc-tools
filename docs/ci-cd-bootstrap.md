@@ -97,7 +97,7 @@ Alchemy passes the same redacted token value directly to both `GitHub.Secret` re
 
 ## Enter the existing production application configuration
 
-Preserve both working bots, their current grants, and their callback registrations. Use the existing production Discord application and bot identity. Keep staging on its existing operator credentials.
+Preserve both working bots, their current grants, and their callback registrations. Use the existing production Discord application and bot identity. Keep staging on its existing credentials.
 
 Enter these application credentials privately in environment `prod` through the GitHub UI, or run each command and use its hidden prompt. Do not read or upload `.env.prod`.
 
@@ -105,20 +105,19 @@ Enter these application credentials privately in environment `prod` through the 
 gh secret set TWITCH_CLIENT_SECRET --repo PlagueFPS/arc-tools --env prod
 gh secret set TWITCH_SIGNING_SECRET --repo PlagueFPS/arc-tools --env prod
 gh secret set DISCORD_BOT_TOKEN --repo PlagueFPS/arc-tools --env prod
-gh secret set OPERATOR_SECRET --repo PlagueFPS/arc-tools --env prod
 ```
 
 Set these public variables manually in environment `prod`, using the current working production values.
 
 - `TWITCH_SENDER_LOGIN` is the dedicated production bot login.
 - `TWITCH_CHANNEL_LOGINS` contains comma-separated lowercase channel logins, such as `channel_one,channel_two`. Do not enter a JSON array.
-- `TWITCH_OWNER_ID` is the numeric Twitch user ID that may open the website's owner page. It is public. Leave it out to close the page.
+- `TWITCH_OWNER_ID` is the numeric Twitch user ID that may open the website's owner page. It is public. The page is the only way to authorize and repair Twitch, so set it before the first release.
 - `TWITCH_CLIENT_ID` is the existing Twitch application client ID.
 - `DISCORD_PUBLIC_KEY` is the existing production Discord application public key.
 - `ARC_BOT_URL` is the exact Bot origin of the working production deployment.
 - `ARC_WEBSITE_URL` is the exact HTTPS production Website origin. Nonproduction defaults to `http://localhost:3000`; production requires this setting. Register its `/oauth/twitch/callback` for both OAuth flows.
 
-Website has the stable name `arc-tools-website-prod`. In the existing `plague.workers.dev` account, set `ARC_WEBSITE_URL` to `https://arc-tools-website-prod.plague.workers.dev` before merging the Website release. Add its Twitch OAuth callback while keeping the existing Bot callback registered. Keep the legacy `ARC_PUBLIC_URL` variable alongside `ARC_BOT_URL` until the old main workflow is no longer needed; the legacy name is not read by the new application. After the merged release is healthy and operator setup succeeds, remove the obsolete variable and callback.
+Website has the stable name `arc-tools-website-prod`. In the existing `plague.workers.dev` account, set `ARC_WEBSITE_URL` to `https://arc-tools-website-prod.plague.workers.dev` before merging the Website release. Add its Twitch OAuth callback while keeping the existing Bot callback registered. Keep the legacy `ARC_PUBLIC_URL` variable alongside `ARC_BOT_URL` until the old main workflow is no longer needed; the legacy name is not read by the new application. After the merged release is healthy and the owner page shows the bot as ready, remove the obsolete variable and callback.
 
 Preserve the exact working `ARC_BOT_URL`. The first production deployment failed at runtime until that URL was set and the release was rerun. A blank value is not a verified production configuration. Copy the existing origin from the operator's known working configuration, and confirm that it matches the deployed stack's `url` output. Configure Website independently using `websiteUrl`. Do not derive a replacement Bot URL from an account subdomain or change the existing Bot callback to accommodate this bootstrap.
 
