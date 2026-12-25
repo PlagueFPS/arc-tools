@@ -24,7 +24,7 @@ const Health = Schema.Struct({
 
 const describe = {
   "needs-attention":
-    "The bot account cannot use Twitch. Check the operator status.",
+    "The bot account cannot use Twitch. Open the website's owner page.",
   unavailable:
     "The Twitch account did not answer. Check the Worker logs in Cloudflare.",
 };

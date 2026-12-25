@@ -30,7 +30,7 @@ import {
 
 import { EnvironmentConfig, runtimeConfig } from "../apps/bot/src/config.js";
 
-const LocalAction = Schema.Literals(["dev", "setup", "status", "sync"]);
+const LocalAction = Schema.Literals(["dev", "sync"]);
 
 export type LocalAction = typeof LocalAction.Type;
 
@@ -71,7 +71,7 @@ export function localAction(args: readonly string[]): LocalAction {
     return Schema.decodeUnknownSync(Schema.Tuple([LocalAction]))(args)[0];
   } catch {
     throw new Error(
-      "Use dev:local, setup:local, status:local, or sync:discord:local without extra arguments.",
+      "Use dev:local or sync:discord:local without extra arguments.",
     );
   }
 }
@@ -96,7 +96,6 @@ const settingDiagnostics = {
   TWITCH_SIGNING_SECRET: "a signing credential",
   DISCORD_BOT_TOKEN: "a provider credential",
   DISCORD_PUBLIC_KEY: "exactly 64 hexadecimal characters",
-  OPERATOR_SECRET: "an operator credential",
   ARC_BOT_URL: "an HTTPS origin without credentials, path, query, or fragment",
   ARC_WEBSITE_URL:
     "exact http://localhost:3000 or an HTTPS origin without credentials, path, query, or fragment",
@@ -181,7 +180,6 @@ function configurationDiagnostic(
       "TWITCH_SIGNING_SECRET",
       "DISCORD_BOT_TOKEN",
       "DISCORD_PUBLIC_KEY",
-      "OPERATOR_SECRET",
       "TWITCH_OWNER_ID",
     ] as const) {
       if (paths.includes(key)) return field(key);
@@ -284,12 +282,7 @@ function configurationDiagnostic(
 
   if (error === "Synthetic stages require synthetic provider credentials")
     return report(
-      [
-        "TWITCH_CLIENT_SECRET",
-        "TWITCH_SIGNING_SECRET",
-        "DISCORD_BOT_TOKEN",
-        "OPERATOR_SECRET",
-      ],
+      ["TWITCH_CLIENT_SECRET", "TWITCH_SIGNING_SECRET", "DISCORD_BOT_TOKEN"],
       "invalid synthetic credentials",
       "the synthetic provider credentials required by test mode",
     );
@@ -378,19 +371,6 @@ export async function localSettings(
 }
 
 export function plan(action: LocalAction, settings: LocalSettings): string[][] {
-  const target = ["--stage", settings.stage, "--endpoint", settings.endpoint];
-  const revision = ["--revision", settings.revision];
-
-  const sync = [
-    process.execPath,
-    join(root, "scripts/sync-discord-commands.ts"),
-    ...target,
-    ...revision,
-    "--wait",
-  ];
-
-  const ops = [process.execPath, join(root, "scripts/ops.ts")];
-
   return Match.value(action).pipe(
     Match.when("dev", () => [
       [
@@ -406,11 +386,19 @@ export function plan(action: LocalAction, settings: LocalSettings): string[][] {
           : ["--profile", settings.profile]),
       ],
     ]),
-    Match.when("setup", () => [sync, [...ops, "setup", ...target]]),
-    Match.when("status", () => [
-      [...ops, "status", ...target, "--discord", ...revision],
+    Match.when("sync", () => [
+      [
+        process.execPath,
+        join(root, "scripts/sync-discord-commands.ts"),
+        "--stage",
+        settings.stage,
+        "--endpoint",
+        settings.endpoint,
+        "--revision",
+        settings.revision,
+        "--wait",
+      ],
     ]),
-    Match.when("sync", () => [sync]),
     Match.exhaustive,
   );
 }
@@ -491,7 +479,7 @@ if (import.meta.main) {
 
     if (action === "dev") {
       console.info(
-        `Set the portal applications manually if the tunnel host changed:\nDiscord interactions endpoint: ${settings.endpoint}/interactions/discord\nTwitch EventSub callback: ${settings.endpoint}/webhooks/twitch\nTwitch OAuth redirect: ${settings.websiteOrigin}/oauth/twitch/callback`,
+        `Set the portal applications manually if the tunnel host changed:\nDiscord interactions endpoint: ${settings.endpoint}/interactions/discord\nTwitch EventSub callback: ${settings.endpoint}/webhooks/twitch\nTwitch OAuth redirect: ${settings.websiteOrigin}/oauth/twitch/callback\nAuthorize or repair Twitch: ${settings.websiteOrigin}/owner`,
       );
     }
 

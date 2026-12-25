@@ -14,7 +14,7 @@ import type { AccountContext } from "./context.js";
 import type { AppCredentials } from "./credentials.js";
 import { desiredChannels, draft, policy, reclaim } from "./state.js";
 
-/** Reports setup, authorization and subscription state for the operator. It changes nothing. */
+/** Reports setup, authorization and subscription state for the owner. It changes nothing. */
 export const accountStatus = (
   { config, store, rules }: AccountContext,
   { isValidated }: AppCredentials,

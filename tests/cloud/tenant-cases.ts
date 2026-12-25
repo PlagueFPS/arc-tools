@@ -3,9 +3,8 @@
 /* oxlint-disable effecttsgo/process-env-in-effect -- The fixture or CLI explicitly reads the host environment, rather than the injected application configuration. */
 import { expect } from "bun:test";
 
+import { OwnerView } from "@arctools/twitch/owner";
 import {
-  AccountStatus,
-  SetupResult,
   SubscriptionAdmission,
   subscriptionBinding,
 } from "@arctools/twitch/server";
@@ -25,7 +24,6 @@ import {
 } from "effect";
 
 import { discordResponse } from "../../apps/bot/src/presentation.js";
-import { localTestSettings } from "../../scripts/local-test-settings.js";
 import { expectDataFailure } from "./discord-failure.js";
 import { retainJourney } from "./fixture-evidence.js";
 import {
@@ -57,8 +55,6 @@ import {
 } from "./signatures.js";
 import { TenantSnapshot } from "./tenant-fixture.js";
 import { ProviderSnapshot } from "./twitch-provider-fixture.js";
-
-const settings = localTestSettings(process.env);
 
 const encode = (value: Schema.Json) =>
   new TextEncoder().encode(
@@ -286,30 +282,25 @@ export function registerTenantTests({
     return response;
   });
 
-  const setup = Effect.fnUntraced(function* (bot: string) {
-    return yield* request(`${bot}/ops/setup`, {
-      method: "POST",
-      headers: {
-        authorization: "Bearer fixture-operator",
-        "content-type": "application/json",
-      },
-      body: yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))({
-        stage: settings.stage,
+  /** Signs in to the actual Bot as its owner, as the website does. */
+  const asOwner = Effect.fnUntraced(function* (
+    tenant: string,
+    action: "status" | "repair",
+  ) {
+    const view = yield* post(`${tenant}/owner`, {
+      action,
+      code: yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))({
+        userId: "900",
+        login: "fixture_owner",
+        scopes: [],
+        clientId: "fixture-twitch",
       }).pipe(Effect.orDie),
-    }).pipe(Effect.flatMap((response) => json(response, SetupResult)));
-  });
+    }).pipe(Effect.flatMap((response) => json(response, OwnerView)));
 
-  const status = Effect.fnUntraced(function* (bot: string) {
-    return yield* request(`${bot}/ops/status`, {
-      method: "POST",
-      headers: {
-        authorization: "Bearer fixture-operator",
-        "content-type": "application/json",
-      },
-      body: yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))({
-        stage: settings.stage,
-      }).pipe(Effect.orDie),
-    }).pipe(Effect.flatMap((response) => json(response, AccountStatus)));
+    if (view.kind !== "owner")
+      return yield* Effect.die("The fixture owner was not recognized");
+
+    return view;
   });
 
   const noTenant = (response: Response) => {
@@ -654,7 +645,7 @@ export function registerTenantTests({
       u.provider,
       { createStatus: "webhook_callback_verification_pending" },
       Effect.fnUntraced(function* () {
-        const first = yield* setup(u.bot);
+        const first = yield* asOwner(u.tenant, "repair");
         expect(first.authorizations.length).toBeGreaterThan(0);
 
         for (const authorization of first.authorizations) {
@@ -688,15 +679,16 @@ export function registerTenantTests({
           ).toEqual({ completed: true });
         }
 
-        const pending = yield* status(u.bot).pipe(
+        const pending = yield* provider(u.provider).pipe(
           Effect.repeat({
-            until: (value) =>
+            until: ({ remote }) =>
               Arr.some(
-                value.channels,
-                (channel) =>
+                remote,
+                (entry) =>
                   !!(
-                    channel.subscription ===
-                    "webhook_callback_verification_pending"
+                    entry.transport.callback ===
+                      `${u.publicBot}/webhooks/twitch` &&
+                    entry.status === "webhook_callback_verification_pending"
                   ),
               ),
             times: 60,
@@ -704,20 +696,13 @@ export function registerTenantTests({
           }),
         );
 
-        expect(pending.setup).toBe("pending");
-        expect(
-          Arr.some(
-            pending.channels,
-            (channel) =>
-              !!(
-                channel.subscription === "webhook_callback_verification_pending"
-              ),
-          ),
-        ).toBe(true);
+        expect((yield* asOwner(u.tenant, "status")).channels).toEqual([
+          { login: "fixture_channel", state: "connecting" },
+        ]);
 
         const remote = Option.getOrUndefined(
           Arr.findFirst(
-            (yield* provider(u.provider)).remote,
+            pending.remote,
             (entry) =>
               !!(entry.transport.callback === `${u.publicBot}/webhooks/twitch`),
           ),
@@ -745,7 +730,9 @@ export function registerTenantTests({
         expect(yield* Effect.promise(() => challenged.text())).toBe(
           "exact-challenge-👋",
         );
-        expect((yield* status(u.bot)).setup).toBe("pending");
+        expect((yield* asOwner(u.tenant, "status")).channels).toEqual([
+          { login: "fixture_channel", state: "connecting" },
+        ]);
 
         for (const text of [
           "hello",
@@ -764,7 +751,10 @@ export function registerTenantTests({
           noTenant(ignored);
         }
 
-        expect((yield* status(u.bot)).setup).toBe("ready");
+        expect(yield* asOwner(u.tenant, "status")).toMatchObject({
+          bot: { login: "fixture_sender", state: "ready" },
+          channels: [{ login: "fixture_channel", state: "ready" }],
+        });
         expect((yield* provider(u.provider)).messages).toEqual([]);
 
         return remote;
@@ -1598,14 +1588,10 @@ export function registerTenantTests({
         "revocation",
       )).status,
     ).toBe(204);
-    const revoked = yield* status(u.bot);
-    expect(
-      Arr.some(
-        revoked.channels,
-        (entry) => !!(entry.id === remote.condition.broadcaster_user_id),
-      ),
-    ).toBeFalse();
-    expect(revoked.sender?.authorized).toBeTrue();
+    expect(yield* asOwner(u.tenant, "status")).toMatchObject({
+      bot: { state: "ready" },
+      channels: [],
+    });
   });
 
   test(

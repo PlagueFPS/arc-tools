@@ -38,8 +38,6 @@ export interface OwnerConfig {
   readonly clientId: string;
   readonly clientSecret: Redacted.Redacted<string>;
   readonly redirect: string;
-  /** Binds the authorizations a repair asks for to this operator. */
-  readonly operator: string;
 }
 
 const botState = (status: AccountStatus) => {
@@ -160,14 +158,17 @@ export class TwitchOwner extends Context.Service<
 
         const asOwner = Effect.fnUntraced(function* (
           session: string,
-          report: (login: string) => Effect.Effect<OwnerView, AccountError>,
+          report: (
+            login: string,
+            id: string,
+          ) => Effect.Effect<OwnerView, AccountError>,
         ): Effect.fn.Return<OwnerView, AccountError> {
           const { id, login } = yield* verify(session);
 
           if (!Option.contains(config.ownerId, id))
             return { kind: "not-owner", login, id };
 
-          return yield* report(login);
+          return yield* report(login, id);
         });
 
         return TwitchOwner.of({
@@ -212,9 +213,10 @@ export class TwitchOwner extends Context.Service<
               ),
             ),
           repair: (session) =>
-            asOwner(session, (login) =>
+            asOwner(session, (login, id) =>
               Effect.map(
-                account.setup(config.operator),
+                // Only this owner can finish the authorizations it returns.
+                account.setup(id),
                 ({ status, authorizations }) =>
                   ownerReport(login, status, authorizations),
               ),

@@ -110,10 +110,7 @@ assert.ok(
 assert.ok(scripts.length > 0, "a browser entry was emitted");
 
 for (const script of scripts) {
-  assert.doesNotMatch(
-    script,
-    /__Host-arctools|ARC_OPERATOR_SECRET|cloudflare:workers/,
-  );
+  assert.doesNotMatch(script, /__Host-arctools|cloudflare:workers/);
 }
 
 const server = await readFile(new URL("server/index.js", directory), "utf8");

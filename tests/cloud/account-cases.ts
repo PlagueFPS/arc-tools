@@ -335,87 +335,13 @@ export function registerAccountTests({
         (yield* get(`${u.account}/snapshot`, Snapshot)).onboardingRetained,
       ).toBeFalse();
 
-      const statusResponse = yield* Effect.promise(() =>
-        fetch(`${u.bot}/ops/status`, {
-          keepalive: false,
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))({
-            stage: "wrong",
-          }),
-        }),
-      );
+      for (const path of ["/ops/setup", "/ops/status"]) {
+        const removed = yield* Effect.promise(() =>
+          fetch(`${u.bot}${path}`, { keepalive: false, method: "POST" }),
+        );
 
-      expect(statusResponse.status).toBe(401);
-      expect(statusResponse.headers.get("content-type")).toContain(
-        "application/problem+json",
-      );
-      expect(yield* Effect.promise(() => statusResponse.json())).toEqual({
-        type: "urn:arctools:problem:operator-unauthorized",
-        status: 401,
-        title: "Operator authentication is required.",
-        error: "unauthorized",
-      });
-
-      const authenticated = yield* Effect.promise(() =>
-        fetch(`${u.bot}/ops/status`, {
-          keepalive: false,
-          method: "POST",
-          headers: {
-            Authorization: "Bearer fixture-operator",
-            "Content-Type": "application/json",
-          },
-          body: Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))({
-            stage: ready.status.stage,
-          }),
-        }),
-      );
-
-      expect(authenticated.status).toBe(200);
-
-      const operational = yield* Effect.promise(() =>
-        authenticated.json(),
-      ).pipe(Effect.flatMap(Schema.decodeUnknownEffect(AccountStatus)));
-
-      expect(operational.setup).toBe("unresolved");
-      expect(operational.credential).toBe("absent");
-
-      const child = Bun.spawn(
-        [
-          process.execPath,
-          "--no-env-file",
-          "run",
-          new URL("../../scripts/ops.ts", import.meta.url).pathname,
-          "status",
-          "--stage",
-          ready.status.stage,
-          "--endpoint",
-          u.bot,
-        ],
-        {
-          env: { ...process.env, OPERATOR_SECRET: "fixture-operator" },
-          stdout: "pipe",
-          stderr: "pipe",
-        },
-      );
-
-      const output = yield* Effect.promise(() =>
-        new Response(child.stdout).text(),
-      );
-
-      const errors = yield* Effect.promise(() =>
-        new Response(child.stderr).text(),
-      );
-
-      expect(yield* Effect.promise(() => child.exited)).toBe(0);
-      expect(
-        (yield* Schema.decodeUnknownEffect(AccountStatus)(
-          yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown))(
-            output,
-          ).pipe(Effect.orDie),
-        )).stage,
-      ).toBe(ready.status.stage);
-      expect(output + errors).not.toContain("fixture-operator");
+        expect(removed.status).toBe(404);
+      }
     }),
     { timeout: 180_000 },
   );

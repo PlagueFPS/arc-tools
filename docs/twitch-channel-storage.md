@@ -14,7 +14,7 @@ Indexed records avoid a cross-object commit between broadcaster authorization an
 
 The keyed storage adapter loads every record once per activation and keeps the decoded account in memory. Each step works on a copy, writes only the records it changed in one transaction, and then replaces the memory. A failed write drops the memory, and the next step loads again. Reading the account, including its status, touches no storage and writes nothing.
 
-A channel, tombstone or left-session record that cannot be read is set aside when the account loads: the account logs an error naming the record and keeps serving every other channel. The stored record is left alone until a new one replaces it, which happens when that channel connects again or, for a configured channel, when the operator runs setup. The shared, OAuth, send-attempt and enrollment records belong to every channel, so the account does not start without them.
+A channel, tombstone or left-session record that cannot be read is set aside when the account loads: the account logs an error naming the record and keeps serving every other channel. The stored record is left alone until a new one replaces it, which happens when that channel connects again or, for a configured channel, when the owner repairs the bot. The shared, OAuth, send-attempt and enrollment records belong to every channel, so the account does not start without them.
 
 Existing fences and admission policies remain. Operations that walk every member need further changes before membership can grow without an application-wide ceiling.
 
@@ -26,7 +26,7 @@ The indexed adapter ignores the old `account:v1` snapshot. It creates an empty k
 
 This is an explicit reset of the old test installation. Stored sender and broadcaster grants, public memberships, subscription ownership receipts, OAuth and enrollment sessions, credentials, send attempts, revocation history, rate reservations, and pending repair work do not carry over. Existing keyed accounts keep their current state.
 
-Environment configuration and deployment secrets still identify the sender, configured channels, and provider applications. Run operator setup and complete sender authorization again. A configured channel can return through setup and broadcaster authorization. A public-only channel needs fresh enrollment after the sender is authorized and signed ingress is ready. The existing backend enrollment endpoints do not depend on a website.
+Environment configuration and deployment secrets still identify the sender, configured channels, and provider applications. Repair the bot on the owner page and complete sender authorization again. A configured channel can return through setup and broadcaster authorization. A public-only channel needs fresh enrollment after the sender is authorized and signed ingress is ready. The existing backend enrollment endpoints do not depend on a website.
 
 Ignoring local state does not revoke Twitch grants or delete remote EventSub subscriptions. Setup reconciles remote subscriptions and obtains fresh confirmed ownership receipts. A remote list or create conflict cannot replace a receipt. The bot does not resume replies until its required grants and confirmed subscription are ready.
 

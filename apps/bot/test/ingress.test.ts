@@ -52,7 +52,6 @@ import {
 import { ConfirmedSubscriptions } from "../src/ingress/confirmed-subscriptions.js";
 import { ingressHandlers } from "../src/ingress/handlers.js";
 import { parseTwitchCommand } from "../src/ingress/twitch.js";
-import { operatorHandlers } from "../src/operator/handlers.js";
 import { discordResponse } from "../src/presentation.js";
 import {
   TenantError,
@@ -74,7 +73,6 @@ const encode = (value: Schema.Json) =>
 const fixture = Effect.fnUntraced(function* (
   options: {
     suggestions?: Effect.Success<typeof Suggestions>;
-    setupError?: AccountError["code"];
     receivedAt?: number;
     confirmed?: Layer.Layer<ConfirmedSubscriptions>;
     source?: "ready" | "pending";
@@ -88,7 +86,6 @@ const fixture = Effect.fnUntraced(function* (
   const admissions: unknown[] = [];
   const observations: SubscriptionDelivery[] = [];
   let reads = 0;
-  let setups = 0;
 
   const status = yield* Schema.decodeEffect(AccountStatus)({
     stage: identity.stage,
@@ -115,13 +112,7 @@ const fixture = Effect.fnUntraced(function* (
       return status;
     }),
     dispatch: () => Effect.succeed({ kind: "rejected" }),
-    setup: Effect.fnUntraced(function* () {
-      setups++;
-
-      return yield* new AccountError({
-        code: options.setupError ?? "configuration",
-      });
-    }),
+    setup: () => new AccountError({ code: "configuration" }),
     completeOAuth: () => new AccountError({ code: "configuration" }),
     observeSubscription: (input) =>
       Effect.sync(() => {
@@ -174,7 +165,6 @@ const fixture = Effect.fnUntraced(function* (
         ),
       ),
     ),
-    Layer.provide(operatorHandlers(identity.stage, Redacted.make("operator"))),
     Layer.provide(
       ingressHandlers({
         identity,
@@ -252,7 +242,6 @@ const fixture = Effect.fnUntraced(function* (
     admissions,
     observations,
     reads: () => reads,
-    setups: () => setups,
   };
 });
 
@@ -1083,179 +1072,6 @@ test(
     expect(canceled).toBeTrue();
     expect(f.reads()).toBe(0);
     expect(f.admissions).toEqual([]);
-  }),
-);
-
-test(
-  "operator body limits preserve success, authorization and external error mappings",
-  Effect.gen(function* () {
-    const f = yield* fixture();
-
-    const input = yield* Schema.encodeEffect(
-      Schema.fromJsonString(Schema.Unknown),
-    )({ stage: identity.stage }).pipe(Effect.orDie);
-
-    const body = encode(
-      input + Str.repeat(4096 - encode(input).byteLength)(" "),
-    );
-
-    const authorization = { authorization: "Bearer operator" };
-    const accepted = yield* f.request("/ops/status", body, authorization);
-    expect(accepted.status).toBe(200);
-    expect(yield* json(accepted)).toMatchObject({ stage: identity.stage });
-    expect((yield* f.request("/ops/status", body, {})).status).toBe(401);
-
-    const overflow = yield* f.request(
-      "/ops/status",
-      encode(new TextDecoder().decode(body) + " "),
-      authorization,
-    );
-
-    expect(overflow.status).toBe(413);
-    expect(overflow.headers.get("content-type")).toContain(
-      "application/problem+json",
-    );
-    expect(overflow.headers.get("cache-control")).toBe("no-store");
-    expect(yield* json(overflow)).toEqual({
-      type: "urn:arctools:problem:operator-body-too-large",
-      status: 413,
-      title: "The request body exceeds 4096 bytes.",
-      error: "body-too-large",
-    });
-    expect(
-      (yield* f.request(
-        "/ops/setup",
-        encode(new TextDecoder().decode(body) + " "),
-        authorization,
-      )).status,
-    ).toBe(413);
-
-    const malformed = yield* f.request(
-      "/ops/status",
-      encode("{"),
-      authorization,
-    );
-
-    expect(malformed.status).toBe(400);
-    expect(yield* json(malformed)).toEqual({
-      type: "urn:arctools:problem:operator-invalid-request",
-      status: 400,
-      title: "The request must contain a valid stage as JSON.",
-      error: "invalid-request",
-    });
-
-    const mismatch = yield* f.request(
-      "/ops/status",
-      encode({ stage: "staging" }),
-      authorization,
-    );
-
-    expect(mismatch.status).toBe(409);
-    expect(yield* json(mismatch)).toEqual({
-      type: "urn:arctools:problem:operator-stage-mismatch",
-      status: 409,
-      title: "The requested stage does not match this bot.",
-      error: "stage-mismatch",
-    });
-    expect(f.reads()).toBe(1);
-    expect(f.setups()).toBe(0);
-    const failed = yield* f.request("/ops/setup", body, authorization);
-    expect(failed.status).toBe(503);
-    expect(yield* json(failed)).toEqual({
-      type: "urn:arctools:problem:operator-operation-failed",
-      status: 503,
-      title: "The operator operation could not be completed.",
-      error: "operator-operation-failed",
-    });
-    expect(f.setups()).toBe(1);
-  }),
-);
-
-test(
-  "operator setup contention is explicitly retryable without hiding other failures",
-  Effect.gen(function* () {
-    const f = yield* fixture({ setupError: "busy" });
-
-    const response = yield* f.request(
-      "/ops/setup",
-      encode({ stage: identity.stage }),
-      { authorization: "Bearer operator" },
-    );
-
-    expect(response.status).toBe(503);
-    expect(response.headers.get("retry-after")).toBe("1");
-    expect(response.headers.get("content-type")).toContain(
-      "application/problem+json",
-    );
-    expect(yield* Effect.promise(() => response.json())).toEqual({
-      type: "urn:arctools:problem:operator-busy",
-      status: 503,
-      title: "Another operator operation is in progress. Retry shortly.",
-      error: "operator-busy",
-    });
-    expect(f.setups()).toBe(1);
-  }),
-);
-
-test(
-  "operator reports channel capacity conflicts as a distinct problem",
-  Effect.gen(function* () {
-    const f = yield* fixture({ setupError: "capacity" });
-
-    const response = yield* f.request(
-      "/ops/setup",
-      encode({ stage: identity.stage }),
-      { authorization: "Bearer operator" },
-    );
-
-    expect(response.status).toBe(409);
-    expect(yield* json(response)).toEqual({
-      type: "urn:arctools:problem:operator-capacity-exceeded",
-      status: 409,
-      title: "The channel capacity has been exceeded.",
-      error: "channel-capacity-exceeded",
-    });
-  }),
-);
-
-test(
-  "operator rejects unauthorized requests before reading the body",
-  Effect.gen(function* () {
-    const f = yield* fixture();
-    let reads = 0;
-
-    for (const path of ["/ops/setup", "/ops/status"]) {
-      const response = yield* f.handle(
-        new Request(`https://bot.invalid${path}`, {
-          method: "POST",
-          body: new ReadableStream<Uint8Array>(
-            {
-              pull(controller) {
-                reads++;
-                controller.error(new Error("must not read"));
-              },
-            },
-            { highWaterMark: 0 },
-          ),
-        }),
-      );
-
-      expect(response.status).toBe(401);
-      expect(response.headers.get("content-type")).toContain(
-        "application/problem+json",
-      );
-      expect(response.headers.get("cache-control")).toBe("no-store");
-      expect(yield* json(response)).toEqual({
-        type: "urn:arctools:problem:operator-unauthorized",
-        status: 401,
-        title: "Operator authentication is required.",
-        error: "unauthorized",
-      });
-    }
-
-    expect(reads).toBe(0);
-    expect(f.reads()).toBe(0);
-    expect(f.setups()).toBe(0);
   }),
 );
 

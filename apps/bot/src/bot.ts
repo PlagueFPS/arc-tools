@@ -32,7 +32,6 @@ import {
 import { healthHandlers, TwitchHealthCheck } from "./health.js";
 import { ConfirmedSubscriptions } from "./ingress/confirmed-subscriptions.js";
 import { ingressHandlers } from "./ingress/handlers.js";
-import { operatorHandlers } from "./operator/handlers.js";
 import { botOperations } from "./rpc.js";
 import { Tenants } from "./tenant/contracts.js";
 import { TenantBoundaryObserver } from "./tenant/diagnostics.js";
@@ -82,7 +81,7 @@ export const botLayer = <R = never>(
     }),
     Effect.gen(function* () {
       const config = yield* runtimeConfig;
-      const { identity, operatorSecret } = config;
+      const { identity, ownerId } = config;
       const origin = yield* bindBotOrigin;
 
       const instrumentation = instrument ? yield* instrument(identity) : null;
@@ -126,7 +125,7 @@ export const botLayer = <R = never>(
           account: client,
           enrollment: enrollmentClient,
           owner: ownerClient,
-          operatorSecret,
+          ownerId,
         }),
         fetch: Effect.gen(function* () {
           const receivedAt = yield* Clock.currentTimeMillis;
@@ -152,11 +151,6 @@ export const botLayer = <R = never>(
                 healthHandlers(
                   { stage: identity.stage, revision, manifestHash: hash },
                   twitchHealth.read(account.status),
-                ),
-              ),
-              Layer.provide(
-                operatorHandlers(identity.stage, operatorSecret).pipe(
-                  Layer.provide(Layer.succeed(TwitchAccount, account)),
                 ),
               ),
               Layer.provide(

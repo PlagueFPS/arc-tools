@@ -110,8 +110,6 @@ export const runtimeConfig = Effect.gen(function* () {
     "DISCORD_PUBLIC_KEY",
   );
 
-  const operatorSecret = yield* Config.Redacted("OPERATOR_SECRET");
-
   // An unset GitHub variable arrives as an empty string.
   const ownerId = yield* Config.schema(
     Schema.String.check(Schema.isPattern(/^[0-9]*$/)),
@@ -136,8 +134,7 @@ export const runtimeConfig = Effect.gen(function* () {
     identity.kind === "test" &&
     (Redacted.value(twitchClientSecret) !== "fixture-secret" ||
       Redacted.value(twitchSigningSecret) !== "fixture-signing" ||
-      Redacted.value(discordBotToken) !== "fixture-token" ||
-      Redacted.value(operatorSecret) !== "fixture-operator")
+      Redacted.value(discordBotToken) !== "fixture-token")
   )
     return yield* Effect.die(
       "Synthetic stages require synthetic provider credentials",
@@ -149,7 +146,6 @@ export const runtimeConfig = Effect.gen(function* () {
     twitchSigningSecret,
     discordBotToken,
     discordPublicKey,
-    operatorSecret,
     ownerId,
   };
 });

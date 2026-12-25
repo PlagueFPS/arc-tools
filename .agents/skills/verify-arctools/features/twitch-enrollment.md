@@ -29,10 +29,10 @@ These tests do not prove cloud deployment, native Cloudflare scheduling, real Tw
 
 ## Drive an authorized live journey
 
-1. Verify the exact stage, build revision, portal OAuth redirect, and callback origin. Prepare the dedicated sender through private operator setup.
+1. Verify the exact stage, build revision, portal OAuth redirect, and callback origin. Prepare the dedicated sender on the owner page.
 2. Open `/oauth/twitch/enroll` in a fresh browser profile. Require an authorization request for `channel:bot` and approve as the intended broadcaster.
 3. Require a 303 callback redirect to `/connect` and inspect `/oauth/twitch/enroll/status` in that profile. Record only the status and public login. Keep the cookie and redirect URL private.
-4. Allow the account alarm to reconcile without polling status. After repair, require `ready` and an enabled confirmed subscription in private operator status.
+4. Allow the account alarm to reconcile without polling status. After repair, require `ready` and an enabled confirmed subscription on the owner page.
 5. Send `!sell sensors` in that broadcaster's channel. Observe exactly one threaded reply. Repeat the original signed delivery only through the controlled harness and require no duplicate send.
 6. In another browser profile, require that status exposes no other installation or environment account details. With a valid pending authorization, reject a mismatched cookie without consuming the original intent.
 7. Exercise denial and, when explicitly authorized, Leave, revocation, and fresh enrollment. Require stopped delivery after removal and restored readiness after renewal.

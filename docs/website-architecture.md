@@ -6,12 +6,12 @@ Website owns browser HTTP so its pages, session cookie, and Twitch redirects sha
 
 The Effect UI server entry serves `GET /oauth/twitch/enroll`, `GET /oauth/twitch/enroll/status`, and `GET /oauth/twitch/callback`. Website generates independent random browser credentials and OAuth nonces, hashes credentials before RPC, and manages the HttpOnly cookie. HTTPS retains the Secure `__Host-arctools-enrollment` cookie. Only exact `http://localhost:3000` uses `arctools-enrollment-local` without Secure. Cookie policy selects one name for both reads and writes, keeps Path=/ and SameSite=Lax, rejects other HTTP origins, and never reads the local cookie on HTTPS. It validates query cardinality, size, cookie binding, and denial input before account completion. Responses retain no-store and no-referrer headers. Begin and status have 12-second deadlines; public completion has 16 seconds. Explicit method guards return 405 for HEAD without allocating an intent.
 
-The callback dispatches `enroll.` states to session-bound public completion. Other states use operator completion without reading enrollment cookies, retaining the operator completion HTML. Bot exposes these default Worker methods:
+The callback dispatches `enroll.` states to session-bound public completion. `owner.` states finish the owner's sign-in. Other states complete an authorization that the owner's repair requested, without reading enrollment cookies. Bot exposes these default Worker methods:
 
 - `enrollmentBegin(input)` derives from `TwitchEnrollment.begin`.
 - `enrollmentComplete(input)` derives from `TwitchEnrollment.complete`.
 - `enrollmentStatus(session)` derives from `TwitchEnrollment.status`.
-- `completeOperatorOAuth({ state, code })` derives from `TwitchAccount.completeOAuth` with `operator` omitted. Bot computes the operator secret digest internally.
+- `completeOperatorOAuth({ state, code })` derives from `TwitchAccount.completeOAuth` with `operator` omitted. Bot supplies the configured owner ID, so only links that owner requested complete.
 
 Bot schema-decodes every RPC input and resolves its existing account or enrollment client per invocation. Durable Object references remain deferred until the invocation's runtime context exists. The service binding authorizes Website as a caller; account policy still validates sessions, nonces, replay, grants, capacity, and readiness.
 
@@ -19,7 +19,7 @@ Bot schema-decodes every RPC input and resolves its existing account or enrollme
 
 Alchemy's `Cloudflare.Workers.bindWorker` registers a binding during an Effect Worker's initialization and returns this same Effect stub. Effect UI's Vite plugin generates the Worker entry without that initialization context. Website therefore declares the binding with `env` in the stack and consumes it through the public `makeRpcStub` helper; it does not construct a fake Worker context or wrap the generated entry.
 
-Bot HTTP retains health, signed Twitch and Discord ingress, and bearer-plus-stage operator setup and status. Browser enrollment and OAuth callback paths return 404 on Bot. CLI operations continue targeting Bot.
+Bot HTTP serves only health and signed Twitch and Discord ingress. Setup and status go through the owner page. Browser enrollment and OAuth callback paths return 404 on Bot.
 
 The `Connection` component checks status with a Command issued from `init`. Commands from `init` run in the browser after hydration, never during rendering, so prerendered pages contain no session data. The request uses same-origin credentials and no-store caching. A manual refresh keeps the last known status, a transient failure retains it, and a 401 clears it. Leaving Connect unmounts the component and interrupts its request. Returning checks again from the loading state. `CheckEnrollment` replaces a request that is already running, so a superseded reply cannot arrive.
 
@@ -35,7 +35,7 @@ Run `bun run --cwd apps/website build` followed by `bun run --cwd apps/website v
 
 Website uses the stable Worker name `arc-tools-website-${stage}`. Its production URL can be configured before the first deployment instead of depending on a generated resource suffix.
 
-`ARC_BOT_URL` identifies Bot's webhook and operator origin. `ARC_WEBSITE_URL` independently identifies Website's OAuth origin for both flows. Account runtime configuration names these `webhookOrigin` and `oauthOrigin`; both contribute to its revision. The provider uses the Website callback for authorization links and token exchange.
+`ARC_BOT_URL` identifies Bot's webhook origin. `ARC_WEBSITE_URL` independently identifies Website's OAuth origin for both flows. Account runtime configuration names these `webhookOrigin` and `oauthOrigin`; both contribute to its revision. The provider uses the Website callback for authorization links and token exchange.
 
 Deployed Bot configuration remains pinned to Bot's actual self URL and requires HTTPS. Nonproduction Website OAuth defaults to `http://localhost:3000`, the sole HTTP exception; HTTPS overrides remain supported. Production requires an explicit HTTPS `ARC_WEBSITE_URL` matching Website's host-scoped `Cloudflare.Worker.URL` binding. The handler validates that production agreement lazily. Origin values cannot contain credentials, paths, queries, or fragments. Bot never derives a URL from the Website resource.
 

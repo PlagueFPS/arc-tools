@@ -10,7 +10,7 @@ The canonical `bun run test:cloud` supplies controlled Metaforge and Twitch prov
 
 ## Driving conventions
 
-Use Website for `/oauth/twitch/enroll`, `/oauth/twitch/enroll/status`, and `/oauth/twitch/callback`. Use the real Bot `/interactions/discord` and `/webhooks/twitch` routes with signed bytes. Use the operator CLI for setup and registration. Test controls arrange external-provider data or inspect results. They do not replace ingress or operator actions. The cloud suite runs as a whole because its journeys share setup and ordered state.
+Use Website for `/oauth/twitch/enroll`, `/oauth/twitch/enroll/status`, and `/oauth/twitch/callback`. Use the real Bot `/interactions/discord` and `/webhooks/twitch` routes with signed bytes. Use the owner page for setup and the Discord CLI for registration. Test controls arrange external-provider data or inspect results. They do not replace ingress or operator actions. The cloud suite runs as a whole because its journeys share setup and ordered state.
 
 ## Proof and skip reporting
 
@@ -21,6 +21,6 @@ Record the feature ID, entry point, revision, action, result, and exit status. C
 - [Discord access](discord-access.md): signature acceptance, PING, and private rejection of DM commands. This is the generated skill's executable local proof.
 - [Item and ARC lookup](item-lookup.md): buy, loot, craft, find, sell, recycle, and recycleto through both platforms.
 - [Event lookup](events.md): event, upcoming, and active through both platforms.
-- [Twitch authorization and repair](twitch-setup.md): operator setup, OAuth grants, subscription readiness, and status.
+- [Twitch authorization and repair](twitch-setup.md): owner setup, OAuth grants, subscription readiness, and status.
 - [Public Twitch enrollment](twitch-enrollment.md): browser-bound onboarding, automatic confirmed subscription repair, installation status, and revocation recovery.
 - [Discord registration](discord-registration.md): revision-fenced command synchronization and drift status.

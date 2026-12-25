@@ -220,7 +220,6 @@ for (const stage of ["local-enrollment", "staging"]) {
             TWITCH_SIGNING_SECRET: "controlled-signing-secret",
             DISCORD_BOT_TOKEN: "controlled-discord-token",
             DISCORD_PUBLIC_KEY: Str.repeat(64)("a"),
-            OPERATOR_SECRET: "controlled-operator-secret",
             TWITCH_OWNER_ID: "42",
           }),
         ),
@@ -259,7 +258,6 @@ effects.test(
           DISCORD_BOT_TOKEN: "fixture-token",
           DISCORD_PUBLIC_KEY:
             "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
-          OPERATOR_SECRET: "fixture-operator",
           TWITCH_OWNER_ID: "",
         }),
       ),

@@ -1,11 +1,11 @@
 ---
 name: verify-arctools
-description: Verify ARCToolsBot's Twitch chat and Discord slash-command HTTP paths, local workerd startup, operator setup, and registration. Use after bot behavior changes to capture observable proof and identify live-provider gaps.
+description: Verify ARCToolsBot's Twitch chat and Discord slash-command HTTP paths, local workerd startup, owner setup, and registration. Use after bot behavior changes to capture observable proof and identify live-provider gaps.
 ---
 
 # Verify ARCToolsBot
 
-Read [the feature map](features/README.md) and choose the affected journeys. The primary user interfaces are Twitch chat and Discord guild slash commands. Operator CLIs configure those interfaces. The public Website serves the home and connection pages and both OAuth callback flows. Bot serves signed ingress and authenticated operator endpoints.
+Read [the feature map](features/README.md) and choose the affected journeys. The primary user interfaces are Twitch chat and Discord guild slash commands. The owner page and the Discord CLI configure those interfaces. The public Website serves the home and connection pages and both OAuth callback flows. Bot serves signed ingress and health.
 
 ## Launch
 

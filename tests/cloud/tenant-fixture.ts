@@ -1,6 +1,7 @@
 /* oxlint-disable effecttsgo/global-date-in-effect -- Host timestamps record real transport and deadline evidence independently of the injected test clock. */
 /* oxlint-disable effecttsgo/strict-effect-provide -- Each isolated test or fixture is an entry point that owns its injected layer scope. */
 import * as Cloudflare from "@alchemy.run/cloudflare";
+import { OwnerCode } from "@arctools/twitch/owner";
 import {
   AccountError,
   DispatchOutcome,
@@ -266,6 +267,7 @@ class TenantFixtureObject extends Cloudflare.DurableObject<TenantFixtureObject>(
 class TenantFixtureApi extends HttpApi.make("tenant-fixture").add(
   HttpApiGroup.make("tenant").add(
     HttpApiEndpoint.post("operatorOAuth", "/operator-oauth"),
+    HttpApiEndpoint.post("owner", "/owner"),
     HttpApiEndpoint.post("accept", "/accept"),
     HttpApiEndpoint.post("source", "/source"),
     HttpApiEndpoint.post("discord", "/discord"),
@@ -328,6 +330,27 @@ export class TenantFixtureWorker extends Cloudflare.Worker<TenantFixtureWorker>(
             ).pipe(
               Effect.flatMap(bot.completeOperatorOAuth),
               Effect.as(HttpServerResponse.jsonUnsafe({ completed: true })),
+              Effect.orDie,
+            ),
+          )
+          .handleRaw("owner", ({ request }) =>
+            input(
+              request,
+              Schema.Struct({
+                code: OwnerCode,
+                action: Schema.Literals(["status", "repair"]),
+              }),
+            ).pipe(
+              Effect.flatMap(({ code, action }) =>
+                bot
+                  .ownerSignIn(code)
+                  .pipe(
+                    Effect.flatMap(
+                      action === "repair" ? bot.ownerRepair : bot.ownerStatus,
+                    ),
+                  ),
+              ),
+              Effect.map((view) => HttpServerResponse.jsonUnsafe(view)),
               Effect.orDie,
             ),
           )

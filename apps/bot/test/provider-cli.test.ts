@@ -5,7 +5,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
-import { Schema, Array as Arr, String as Str } from "effect";
+import { Schema, Array as Arr } from "effect";
 
 const root = resolve(import.meta.dir, "../../..");
 
@@ -17,7 +17,7 @@ const Calls = Schema.Array(
   }),
 );
 
-for (const operation of ["sync", "status", "setup"])
+for (const operation of ["sync", "check"])
   test(`the ${operation} CLI installs provider transport and scopes Discord credentials to Discord`, async () => {
     const directory = await mkdtemp(join(tmpdir(), "arc-provider-cli-"));
 
@@ -37,20 +37,11 @@ globalThis.fetch = Object.assign(async (input, init) => {
   const authorization = new Headers(init?.headers).get("authorization");
   calls.push({ url: url.toString(), authorization, redirect: init?.redirect });
   if (url.origin === "https://release.invalid" && url.pathname === "/health") return Response.json({ status: "ready", stage: "staging", revision: "cli-revision", manifestHash: hash });
-  if (url.origin === "https://discord.com" && url.pathname === "/api/v10/applications/cli-application/commands") return Response.json(commandManifest);
-  if (url.origin === "https://release.invalid" && url.pathname.startsWith("/ops/")) {
-    const status = { stage: "staging", revision: "cli-revision", setup: "ready", credential: "valid", sender: null, channels: [], attempts: 0, credentialCheckAt: null };
-    return Response.json(url.pathname.endsWith("/setup") ? { status, authorizations: [] } : status);
-  }
+  if (url.origin === "https://discord.com" && url.pathname === "/api/v10/applications/cli-application/commands" && (init?.method ?? "GET") === "GET") return Response.json(${JSON.stringify(operation)} === "check" ? [] : commandManifest);
   throw new Error("Unexpected provider CLI request");
 }, { preconnect: fetch.preconnect });
 `,
       );
-
-      const script =
-        operation === "sync" ? "sync-discord-commands.ts" : "ops.ts";
-
-      const args = operation === "sync" ? [] : [operation, "--discord"];
 
       const child = Bun.spawn(
         [
@@ -58,8 +49,8 @@ globalThis.fetch = Object.assign(async (input, init) => {
           "--no-env-file",
           "--preload",
           preload,
-          join(root, "scripts", script),
-          ...args,
+          join(root, "scripts/sync-discord-commands.ts"),
+          ...(operation === "check" ? ["--check"] : []),
           "--stage",
           "staging",
           "--endpoint",
@@ -71,7 +62,6 @@ globalThis.fetch = Object.assign(async (input, init) => {
           cwd: root,
           env: {
             PATH: dirname(process.execPath),
-            OPERATOR_SECRET: "cli-operator",
             DISCORD_APPLICATION_ID: "cli-application",
             DISCORD_BOT_TOKEN: "cli-bot-token",
           },
@@ -87,8 +77,9 @@ globalThis.fetch = Object.assign(async (input, init) => {
       ]);
 
       expect({ code, stderr }).toEqual({ code: 0, stderr: "" });
+      // A check reports the missing commands and leaves them alone.
       expect(stdout).toContain(
-        operation === "sync" ? '"changed":false' : '"discordDrift":false',
+        `"changed":false,"drift":${operation === "check"}`,
       );
 
       const calls = Schema.decodeUnknownSync(Calls)(
@@ -103,11 +94,7 @@ globalThis.fetch = Object.assign(async (input, init) => {
       for (const call of calls) {
         const url = new URL(call.url);
         expect(call.authorization).toBe(
-          url.origin === "https://discord.com"
-            ? "Bot cli-bot-token"
-            : Str.startsWith("/ops/")(url.pathname)
-              ? "Bearer cli-operator"
-              : null,
+          url.origin === "https://discord.com" ? "Bot cli-bot-token" : null,
         );
       }
 

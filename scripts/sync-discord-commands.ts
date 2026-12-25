@@ -25,6 +25,7 @@ try {
       revision: { type: "string" },
       wait: { type: "boolean" },
       preflight: { type: "boolean" },
+      check: { type: "boolean" },
     },
   });
 
@@ -84,7 +85,7 @@ try {
           applicationId,
           token,
         },
-        { wait: values.wait ?? false },
+        { wait: values.wait ?? false, checkOnly: values.check ?? false },
       );
 
       yield* Console.info(

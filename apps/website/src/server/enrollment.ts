@@ -325,7 +325,7 @@ export const websiteHttp = <R>(
           .pipe(Effect.timeout(12_000));
 
         return new Response(
-          "<!doctype html><meta name=referrer content=no-referrer><title>ARC Tools authorization</title><p>Authorization recorded. Go back to the <a href=/owner>owner page</a> and repair again, or run setup again in the CLI.</p>",
+          "<!doctype html><meta name=referrer content=no-referrer><title>ARC Tools authorization</title><p>Authorization recorded. Go back to the <a href=/owner>owner page</a> and repair again.</p>",
           { headers: { ...headers, "Content-Type": "text/html" } },
         );
       },
