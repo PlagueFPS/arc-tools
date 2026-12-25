@@ -177,6 +177,13 @@ export const ownerHttp = <R>(
       (effect) =>
         effect.pipe(
           Effect.timeout(12_000),
+          Effect.tapError((error) =>
+            Effect.logWarning("Owner sign-in failed").pipe(
+              Effect.annotateLogs({
+                code: Schema.is(AccountError)(error) ? error.code : error._tag,
+              }),
+            ),
+          ),
           Effect.catchCause(() =>
             Effect.succeed(
               Response.json(
