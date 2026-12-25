@@ -17,6 +17,7 @@ import {
 import { TestClock } from "effect/testing";
 
 import { executeCommand } from "../src/execute.js";
+import { CommandsPage } from "../src/handlers/commands.js";
 import { CommandError } from "../src/lib/command-error.js";
 
 const { test: effectTest } = Test.make({ providers: Layer.empty });
@@ -30,7 +31,12 @@ const execute = (
   command: Parameters<typeof executeCommand>[0]["command"],
   input: string,
   deadline = day * 8,
-) => executeCommand({ command, input, deadline });
+) =>
+  executeCommand({ command, input, deadline }).pipe(
+    Effect.provideService(CommandsPage, {
+      url: "https://website.invalid/#commands",
+    }),
+  );
 
 describe("cached command execution", () => {
   for (const stale of [false, true]) {
@@ -349,6 +355,19 @@ describe("cached command execution", () => {
           yield* execute(command, input).pipe(Effect.provide(fixture.layer)),
         ).toEqual({ text, stale: false });
       expect(fixture.calls).toHaveLength(5);
+    }),
+  );
+  test(
+    "the commands list answers with its link without reading game data",
+    Effect.gen(function* () {
+      const fixture = yield* makeFixture();
+      expect(
+        yield* execute("commands", "").pipe(Effect.provide(fixture.layer)),
+      ).toEqual({
+        text: "See every command at https://website.invalid/#commands",
+        stale: false,
+      });
+      expect(fixture.calls).toHaveLength(0);
     }),
   );
   test(

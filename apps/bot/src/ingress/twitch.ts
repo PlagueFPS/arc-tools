@@ -1,4 +1,4 @@
-import { commandCatalog } from "@arctools/commands/catalog";
+import { CommandName } from "@arctools/commands/schemas";
 import {
   BroadcasterId,
   subscriptionBinding,
@@ -47,9 +47,9 @@ export function parseTwitchCommand(
   return Option.fromNullishOr(name).pipe(
     Option.map(Str.toLowerCase),
     Option.flatMap((name) =>
-      Arr.findFirst(commandCatalog, (entry) => entry.name === name),
+      Arr.findFirst(CommandName.literals, (command) => command === name),
     ),
-    Option.map((command) => ({ command: command.name, input })),
+    Option.map((command) => ({ command, input })),
   );
 }
 

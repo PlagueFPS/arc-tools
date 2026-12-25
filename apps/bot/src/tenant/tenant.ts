@@ -1,5 +1,5 @@
 import { ArcData } from "@arctools/arc-data";
-import { executeCommand } from "@arctools/commands";
+import { CommandsPage, executeCommand } from "@arctools/commands";
 import {
   AttemptId,
   AccountError,
@@ -90,6 +90,7 @@ const stopDiscord = (
 
 export const makeTenant = Effect.fnUntraced(function* (options: {
   readonly activation: string;
+  readonly websiteOrigin: string;
   readonly launch: (effect: Effect.Effect<void>) => Effect.Effect<void>;
 }) {
   const store = yield* TenantStore;
@@ -139,6 +140,9 @@ export const makeTenant = Effect.fnUntraced(function* (options: {
       deadline: work.transport === "discord" ? work.claim.until : work.deadline,
     }).pipe(
       Effect.provideService(ArcData, data),
+      Effect.provideService(CommandsPage, {
+        url: `${options.websiteOrigin}/#commands`,
+      }),
       Effect.map((reply) => ({
         text: reply.text,
         failed: false,

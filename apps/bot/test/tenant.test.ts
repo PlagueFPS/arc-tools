@@ -69,6 +69,22 @@ describe("Tenant durable behavior", () => {
     );
 
   test(
+    "!commands replies in chat with the website's command list",
+    Effect.gen(function* () {
+      const fixture = yield* tenantFixture();
+      const tenant = yield* fixture.construct();
+      yield* tenant.acceptTwitch({
+        ...twitchReceipt(),
+        invocation: { command: "commands", input: "" },
+      });
+      yield* fixture.drain;
+      expect(Arr.map(fixture.sent, ({ text }) => text)).toEqual([
+        "See every command at https://website.invalid/#commands",
+      ]);
+    }),
+  );
+
+  test(
     "failed deletion keeps a retry alarm and recovery can finish after reconstruction",
     Effect.gen(function* () {
       const fixture = yield* tenantFixture();

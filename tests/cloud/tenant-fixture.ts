@@ -187,6 +187,7 @@ class TenantFixtureObject extends Cloudflare.DurableObject<TenantFixtureObject>(
         Effect.provide(
           tenantServiceLayer({
             activation: instance,
+            websiteOrigin: "https://website.invalid",
             launch: Effect.fnUntraced(
               function* (effect) {
                 const control =

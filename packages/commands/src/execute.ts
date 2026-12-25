@@ -1,7 +1,7 @@
 import { ArcData, type DataRead, DataUnavailable } from "@arctools/arc-data";
 import { Clock, Effect, Predicate, Ref, Schema } from "effect";
 
-import { commandHandlers } from "./handlers.js";
+import { type CommandHandler, commandHandlers } from "./handlers.js";
 import { CommandError } from "./lib/command-error.js";
 import { CommandExecution } from "./schemas.js";
 
@@ -42,7 +42,9 @@ export const executeCommand = Effect.fn("Command.execute")(function* (
     events: observe(data.events),
   });
 
-  const text = yield* commandHandlers[input.command](input.input).pipe(
+  const handler: CommandHandler = commandHandlers[input.command];
+
+  const text = yield* handler(input.input).pipe(
     Effect.provideService(ArcData, local),
     Effect.timeout(remaining),
     Effect.catch(

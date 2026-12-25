@@ -136,6 +136,7 @@ function invocations(command: CommandMetadata) {
   } as const;
 }
 
+/** The commands both Twitch and Discord offer. */
 export const commandCatalog = Object.freeze(
   Arr.map(definitions, (command) => ({
     ...command,
@@ -144,3 +145,8 @@ export const commandCatalog = Object.freeze(
 );
 
 export type CommandName = (typeof commandCatalog)[number]["name"];
+
+/** Commands for Twitch chat alone. Discord lists its own commands, so it needs no link to them. */
+export const twitchOnlyCommands = ["commands"] as const;
+
+export type TwitchOnlyCommandName = (typeof twitchOnlyCommands)[number];

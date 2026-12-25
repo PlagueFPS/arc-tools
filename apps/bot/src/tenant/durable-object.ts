@@ -6,6 +6,7 @@ import { randomUUID as secureRandomUUID } from "@arctools/utils/http";
 import { RuntimeContext } from "alchemy/RuntimeContext";
 import { Clock, Effect, Layer, Schema } from "effect";
 
+import { configuredWebsiteOrigin } from "../config.js";
 import { DiscordResponse } from "../presentation.js";
 import { bindAccount } from "../twitch.js";
 import {
@@ -31,6 +32,7 @@ export class TenantDO extends Cloudflare.DurableObject<TenantDO>()(
     const state = yield* Cloudflare.DurableObjectState;
     const dataClient = yield* bindData;
     const accountClient = yield* bindAccount;
+    const websiteOrigin = yield* configuredWebsiteOrigin.pipe(Effect.orDie);
 
     // oxlint-disable-next-line effecttsgo/return-effect-in-gen -- Alchemy requires a deferred Effect from this first initialization or binding stage.
     return Effect.gen(function* () {
@@ -45,6 +47,7 @@ export class TenantDO extends Cloudflare.DurableObject<TenantDO>()(
         Effect.provide(
           tenantServiceLayer({
             activation,
+            websiteOrigin,
             launch: (effect) =>
               state
                 .waitUntil(effect)
