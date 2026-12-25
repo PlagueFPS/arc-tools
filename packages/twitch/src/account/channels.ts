@@ -11,6 +11,7 @@ import {
   type AccountState,
   desiredChannels,
   isAuthorizationLoss,
+  isDesired,
   policy,
 } from "./state.js";
 
@@ -86,13 +87,10 @@ export const channelRules = (config: AccountConfig) => {
     record: AccountState["subscriptions"][string],
   ) =>
     current(state) &&
-    Arr.some(
-      desiredChannels(state, config.identity.senderKind),
-      (channel) => !!(channel.id === record.broadcasterId),
-    ) &&
     state.sender?.id === record.senderId &&
     record.callback === config.callback &&
-    record.binding === config.subscriptionBinding;
+    record.binding === config.subscriptionBinding &&
+    isDesired(state, config.identity.senderKind, record.broadcasterId);
 
   const decideChannel = (state: Readonly<AccountState>, id: string) => {
     const record = state.subscriptions[id];
@@ -114,10 +112,7 @@ export const channelRules = (config: AccountConfig) => {
     if (
       !current(state) ||
       !state.sender ||
-      !Arr.some(
-        desiredChannels(state, config.identity.senderKind),
-        (channel) => !!(channel.id === id),
-      )
+      !isDesired(state, config.identity.senderKind, id)
     )
       kind = "unresolved";
     else if (record && (!confirmed || !liveSubscription(record.status)))

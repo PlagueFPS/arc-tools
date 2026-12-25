@@ -1,6 +1,6 @@
 # Twitch channel storage
 
-[Issue #20](https://github.com/PlagueFPS/arc-tools/issues/20) removes the fixed Twitch channel ceiling. The implementation starts with indexed broadcaster records and direct dispatch access. This first unit retains the 32-channel admission policy.
+[Issue #20](https://github.com/PlagueFPS/arc-tools/issues/20) removed the fixed Twitch channel ceiling. Broadcaster records are indexed, and the number of connected channels has no limit.
 
 ## Ownership
 
@@ -10,13 +10,17 @@ The account retains one authoritative sender identity, app credential session, r
 
 Indexed records avoid a cross-object commit between broadcaster authorization and sender capacity. A Durable Object per broadcaster would require a protocol for partial failures across those owners. The current design accepts the shared object's throughput limit while removing dependence on a single membership snapshot.
 
-## First implementation unit
+## Storage
 
 The keyed storage adapter loads every record once per activation and keeps the decoded account in memory. Each step works on a copy, writes only the records it changed in one transaction, and then replaces the memory. A failed write drops the memory, and the next step loads again. Reading the account, including its status, touches no storage and writes nothing.
 
-A channel, tombstone or left-session record that cannot be read is set aside when the account loads: the account logs an error naming the record and keeps serving every other channel. The stored record is left alone until a new one replaces it, which happens when that channel connects again or, for a configured channel, when the owner repairs the bot. The shared, OAuth, send-attempt and enrollment records belong to every channel, so the account does not start without them.
+A channel, tombstone, grant or finished sign-in record that cannot be read is set aside when the account loads: the account logs an error naming the record and keeps serving every other channel. The stored record is left alone until a new one replaces it, which happens when that channel connects again or, for a configured channel, when the owner repairs the bot. The shared, OAuth, send-attempt and enrollment records belong to every channel, so the account does not start without them.
 
-Existing fences and admission policies remain. Operations that walk every member need further changes before membership can grow without an application-wide ceiling.
+No stored record grows with the number of channels, because one record that passes 120 KiB would stop every save:
+
+- Each finished browser sign-in has its own record. The enrollment record holds only sign-ins still in progress, at most 150.
+- The shared record holds the first 1,000 grants, where older releases look for them. Each later grant has its own record.
+- The OAuth record holds at most 100 authorizations: one for the sender and one for each of up to 99 configured channels.
 
 Storage parsing, key layout, transaction boundaries, and native alarm composition belong to the storage adapter. Eligibility, OAuth validation, provider calls, and dispatch outcomes belong to account domain logic. Public account and enrollment responses do not expose storage records or credentials.
 
@@ -34,16 +38,13 @@ During reconciliation, setup replaces managed remote subscriptions for the curre
 
 An older release can still read its old snapshot, but that snapshot does not reflect changes made in the keyed layout. There is no synchronized rollback between the two layouts.
 
-## Remaining units
+## What still grows
 
-The rest of issue #20 must complete these changes before removing `maxChannels`:
+Setup, status, the periodic sweep and a changed configuration walk every channel, and each step compares every channel record with what was last saved. A local measurement with fixture storage took about 30 ms for a send with 1,000 channels and about 130 ms with 5,000. The owner page lists every channel at once.
 
-1. Move broadcaster grants and enrollment state into records accessed by the relevant operation. Preserve session binding, replay protection, and scoped revocation during an exchange.
-2. Page configured identity resolution, operator discovery, and status. Persist bounded reconciliation progress across restart and interrupted provider calls.
-3. Separate outstanding OAuth, enrollment admission, retained session, and send-work budgets from total installed membership. Retain record limits, TTLs, and abuse controls.
-4. Remove the admission ceiling and prove mixed configured/public membership and more than 32 public enrollments.
+A repair creates missing subscriptions for at most two minutes, the length of its lease. If channels are left over, press **Repair** again. Channel recovery also retries them on its own.
 
-Provider API limits and the sender's chat allowance still bound throughput after membership scales. A record-size bound or active-work budget must not become another total-membership ceiling.
+Provider API limits and the sender's chat allowance still bound throughput. A record-size bound or active-work budget must not become another total-membership ceiling.
 
 ## Verification contract
 
@@ -59,4 +60,4 @@ After removing legacy migration, the implementation passed `bun run typecheck`, 
 
 The full controlled-provider suite passed 28 tests in stage `test-tenant-b52d8014-6d1c3c3597d4`. Cleanup verified zero stage Workers, zero Durable Object namespaces, and absent stage state and output. The journal remains under `.cloud-tests/test-tenant-b52d8014-6d1c3c3597d4/`. The transcript is `/tmp/arc-issue20/remove-legacy-cloud.log`.
 
-These results cover fresh keyed startup with the admission ceiling retained. More than 32 installed channels, bounded resumable reconciliation, and live Twitch journeys remain unverified.
+These results cover fresh keyed startup with the old admission ceiling. Package tests now cover more than 32 connected channels and storing 5,000. Live Twitch journeys at that size remain unverified.

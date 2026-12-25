@@ -196,13 +196,10 @@ export const enrollmentOperations = ({
           !!(entry.phase.kind !== "failed" && entry.phase.kind !== "left"),
       );
 
-      const failureSlots =
-        policy.maxChannels + policy.maxEnrollmentIntents - active.length - 1;
-
       const failures = Arr.filter(
         retained,
         (entry) => !!(entry.phase.kind === "failed"),
-      ).slice(0, failureSlots);
+      ).slice(0, policy.maxEnrollmentFailures);
 
       state.enrollments = [
         ...active,
@@ -384,20 +381,6 @@ export const enrollmentOperations = ({
             (channel) => !!(channel.id === userId),
           ),
         );
-
-        if (
-          !existing &&
-          desiredChannels(state, config.identity.senderKind).length >=
-            policy.maxChannels
-        ) {
-          state.enrollments = Arr.map(state.enrollments, (candidate) =>
-            candidate === entry
-              ? { ...candidate, phase: { kind: "failed", reason: "capacity" } }
-              : candidate,
-          );
-
-          return "capacity";
-        }
 
         const configured = Option.getOrUndefined(
           Arr.findFirst(state.channels, (channel) => !!(channel.id === userId)),

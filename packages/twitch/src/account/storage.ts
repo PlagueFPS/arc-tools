@@ -22,7 +22,6 @@ import {
   nextAlarm,
   nextCleanup,
   nextRecovery,
-  policy,
   SharedAccount,
   splitAccount,
 } from "./state.js";
@@ -66,11 +65,19 @@ const accountPrefixes = {
   channel: "account:channel:v1/",
   tombstone: "account:tombstone:v1/",
   left: "account:left:v1/",
+  session: "account:session:v1/",
+  grant: "account:grant:v1/",
 } as const;
+
+/**
+ * Grants kept in the shared record, where every release looks for them. Each
+ * later one has its own record, so channels cannot fill the shared one.
+ */
+const maxSharedGrants = 1_000;
 
 const maxRecordBytes = 120 * 1024;
 
-const { oauth, attempts, enrollments, revoked } = AccountState.fields;
+const { oauth, attempts, enrollments, revoked, grants } = AccountState.fields;
 
 /** The account in memory, and the value of every stored record it came from. */
 type LoadedAccount = {
@@ -120,8 +127,12 @@ const parseCollection = <A, I>(
         Effect.catchDefect(() =>
           Effect.logError("Account record could not be read").pipe(
             Effect.annotateLogs({
-              // A left session is a credential digest, so its key stays out of the logs.
-              record: prefix === accountPrefixes.left ? prefix : key,
+              // A session is a credential digest, so its key stays out of the logs.
+              record:
+                prefix === accountPrefixes.left ||
+                prefix === accountPrefixes.session
+                  ? prefix
+                  : key,
             }),
             Effect.as(Option.none()),
           ),
@@ -179,15 +190,38 @@ const loadAccount = Effect.fnUntraced(function* (
     ({ session, phase }, id) => session === id && phase.kind === "left",
   );
 
+  const sessions = yield* parseCollection(
+    stored,
+    accountPrefixes.session,
+    enrollments.value,
+    ({ session, phase }, id) =>
+      session === id && (phase.kind === "member" || phase.kind === "failed"),
+  );
+
+  const moreGrants = yield* parseCollection(
+    stored,
+    accountPrefixes.grant,
+    grants.value,
+  );
+
   const state = joinDirectory({
     ...single,
+    shared: {
+      ...single.shared,
+      // Shared grants come first to keep their place, and last to win.
+      grants: {
+        ...single.shared.grants,
+        ...Rec.fromEntries(Arr.map(moreGrants, ({ id, value }) => [id, value])),
+        ...single.shared.grants,
+      },
+    },
     channels: new Map(Arr.map(channels, ({ id, value }) => [id, value])),
     revoked: Rec.fromEntries(
       Arr.map(tombstones, ({ id, value }) => [id, value]),
     ),
     enrollments: [
       ...single.enrollments,
-      ...Arr.map(left, ({ value }) => value),
+      ...Arr.map([...sessions, ...left], ({ value }) => value),
     ],
   });
 
@@ -199,7 +233,7 @@ const loadAccount = Effect.fnUntraced(function* (
       [accountKeys.attempts, single.attempts],
       [accountKeys.enrollments, single.enrollments],
       ...Arr.map(
-        [...channels, ...tombstones, ...left],
+        [...channels, ...tombstones, ...left, ...sessions, ...moreGrants],
         ({ key, value }) => [key, value] as const,
       ),
     ]),
@@ -215,29 +249,49 @@ const accountRecord = <A, I>(schema: Schema.Codec<A, I>, value: A) => ({
 const accountRecords = (state: AccountState) => {
   const directory = splitAccount(state);
 
-  const isLeft = (entry: (typeof state.enrollments)[number]) =>
-    entry.phase.kind === "left";
+  const sharedGrants = Rec.toEntries(directory.shared.grants);
+  const moreGrants = sharedGrants.splice(maxSharedGrants);
+
+  // Only sign-ins still in progress share a record, because their number is limited.
+  const isUnfinished = ({ phase }: (typeof state.enrollments)[number]) =>
+    phase.kind === "pending" || phase.kind === "exchanging";
 
   const records = new Map<
     string,
     { readonly value: unknown; readonly encoded: Effect.Effect<unknown> }
   >([
-    [accountKeys.shared, accountRecord(SharedAccount, directory.shared)],
+    [
+      accountKeys.shared,
+      accountRecord(SharedAccount, {
+        ...directory.shared,
+        grants: Rec.fromEntries(sharedGrants),
+      }),
+    ],
     [accountKeys.oauth, accountRecord(oauth, directory.oauth)],
     [accountKeys.attempts, accountRecord(attempts, directory.attempts)],
     [
       accountKeys.enrollments,
       accountRecord(
         enrollments,
-        Arr.filter(directory.enrollments, (entry) => !isLeft(entry)),
+        Arr.filter(directory.enrollments, isUnfinished),
       ),
     ],
   ]);
 
-  for (const entry of Arr.filter(directory.enrollments, isLeft))
+  for (const entry of Arr.filter(
+    directory.enrollments,
+    (entry) => !isUnfinished(entry),
+  ))
     records.set(
-      accountPrefixes.left + encodeURIComponent(entry.session),
+      accountPrefixes[entry.phase.kind === "left" ? "left" : "session"] +
+        encodeURIComponent(entry.session),
       accountRecord(enrollments.value, entry),
+    );
+
+  for (const [id, scopes] of moreGrants)
+    records.set(
+      accountPrefixes.grant + encodeURIComponent(id),
+      accountRecord(grants.value, scopes),
     );
 
   for (const [id, channel] of directory.channels)
@@ -260,9 +314,6 @@ const saveAccount = Effect.fnUntraced(function* (
   loaded: LoadedAccount,
   state: AccountState,
 ): Effect.fn.Return<LoadedAccount, never, RuntimeContext> {
-  if (state.publicMembers.length > policy.maxChannels)
-    return yield* Effect.die("Too many public members");
-
   const records = accountRecords(state);
 
   for (const [key, { value, encoded }] of records) {
