@@ -343,8 +343,8 @@ describe("cache-only autocomplete", () => {
 
       expect(fixture.calls).toHaveLength(5);
       expect(fixture.calls.slice(1).map((url) => new URL(url).search)).toEqual([
-        "?limit=100&page=1",
-        "?limit=100&page=2",
+        "?limit=500&page=1",
+        "?limit=500&page=2",
         "?limit=100&page=1",
         "?limit=100&page=2",
       ]);

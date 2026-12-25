@@ -105,7 +105,10 @@ Enter these application credentials privately in environment `prod` through the 
 gh secret set TWITCH_CLIENT_SECRET --repo PlagueFPS/arc-tools --env prod
 gh secret set TWITCH_SIGNING_SECRET --repo PlagueFPS/arc-tools --env prod
 gh secret set DISCORD_BOT_TOKEN --repo PlagueFPS/arc-tools --env prod
+gh secret set METAFORGE_API_KEY --repo PlagueFPS/arc-tools --env prod
 ```
+
+`METAFORGE_API_KEY` is optional. Without it, Metaforge allows 20 requests a minute per IP address.
 
 Set these public variables manually in environment `prod`, using the current working production values.
 

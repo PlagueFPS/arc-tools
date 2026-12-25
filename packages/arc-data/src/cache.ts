@@ -37,6 +37,7 @@ import {
   cacheKey,
   cachePolicy,
   Source,
+  type SourceOptions,
   sourceLayer,
 } from "./source.js";
 
@@ -163,10 +164,7 @@ const fallback = (
 
 export const makeCache = Effect.fnUntraced(function* (
   storage: CacheStorage,
-  options: {
-    readonly baseUrl?: string;
-    readonly policy?: CachePolicy;
-  } = {},
+  options: SourceOptions = {},
 ) {
   const policy = options.policy ?? cachePolicy;
   const source = yield* Source;

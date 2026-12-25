@@ -347,7 +347,7 @@ export function registerTenantTests({
         before,
       );
 
-      yield* sourceControl(u.source, "/items?limit=100&page=1", {
+      yield* sourceControl(u.source, "/items?limit=500&page=1", {
         data: [{ name: "Advanced Sensors" }, { name: "Sensors" }],
         pagination: {
           page: 1,
@@ -382,7 +382,7 @@ export function registerTenantTests({
         { name: "Advanced Sensors", value: "Advanced Sensors" },
       ]);
       const after = yield* get(`${u.source}/observations`, Observations);
-      expect(after["/items?limit=100&page=1"]).toBe(1);
+      expect(after["/items?limit=500&page=1"]).toBe(1);
       expect((yield* query("adv")).data.choices).toEqual([
         { name: "Advanced Sensors", value: "Advanced Sensors" },
       ]);

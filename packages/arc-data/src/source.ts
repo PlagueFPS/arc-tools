@@ -5,6 +5,7 @@ import {
   Clock,
   Effect,
   Predicate,
+  Redacted,
   Schema,
   SchemaIssue,
   Stream,
@@ -16,6 +17,7 @@ import {
   HttpClient,
   type HttpClientError,
   HttpClientRequest,
+  HttpClientResponse,
 } from "effect/http";
 
 import {
@@ -41,13 +43,26 @@ export const cachePolicy = {
   retryCooldownMs: 60_000,
   sourceTimeoutMs: 1_800,
   catalogTimeoutMs: 15_000,
-  maxKeys: 128,
+  maxKeys: 1024,
   maxEntryBytes: 96 * 1024,
-  maxCacheBytes: 4 * 1024 * 1024,
-  maxBodyBytes: 1024 * 1024,
+  maxCacheBytes: 16 * 1024 * 1024,
+  maxBodyBytes: 2 * 1024 * 1024,
 } as const;
 
 export type CachePolicy = { readonly [K in keyof typeof cachePolicy]: number };
+
+/** The largest pages Metaforge serves that also fit `maxBodyBytes`, so a catalog takes few requests. */
+const catalogPageSize = { items: 500, arcs: 100 } as const;
+
+/** Bounds a pause, so one wrong header cannot stop lookups for days. */
+const maxPauseMs = 3_600_000;
+
+export interface SourceOptions {
+  readonly baseUrl?: string;
+  readonly policy?: CachePolicy;
+  /** Metaforge allows 20 requests a minute without a key. */
+  readonly apiKey?: Redacted.Redacted<string>;
+}
 
 type SourceBodyError = HttpClientError.HttpClientError | DataUnavailable;
 
@@ -72,28 +87,68 @@ export const cacheKey = (query: ResourceQuery) =>
   `v1:json:${canonicalRequest(query)}`;
 
 export const makeSource = Effect.fnUntraced(function* (
-  options: { readonly baseUrl?: string; readonly policy?: CachePolicy } = {},
+  options: SourceOptions = {},
 ) {
   const policy = options.policy ?? cachePolicy;
+  const { apiKey } = options;
+  let pausedUntil = 0;
 
   const client = (yield* HttpClient.HttpClient).pipe(
     HttpClient.mapRequest((request) =>
       request.pipe(
         HttpClientRequest.prependUrl(options.baseUrl ?? BASE_API_URL),
         HttpClientRequest.acceptJson,
+        HttpClientRequest.setHeader("User-Agent", "arc-tools"),
+        (request) =>
+          apiKey === undefined
+            ? request
+            : HttpClientRequest.setHeader(
+                request,
+                "X-API-Key",
+                Redacted.value(apiKey),
+              ),
       ),
     ),
-    HttpClient.filterStatusOk,
     HttpClient.withScope,
   );
 
-  const fetch = Effect.fn("ArcData.source")(
+  /** Metaforge counts every request against one allowance, so a refusal pauses them all. */
+  const pause = Effect.fnUntraced(function* (retryAfter: string | undefined) {
+    const now = yield* Clock.currentTimeMillis;
+    const seconds = Number(retryAfter ?? Number.NaN);
+
+    const until = Number.isFinite(seconds)
+      ? now + seconds * 1000
+      : Date.parse(retryAfter ?? "");
+
+    pausedUntil = Math.min(
+      now + maxPauseMs,
+      Number.isFinite(until) ? until : now + policy.retryCooldownMs,
+    );
+    yield* Effect.logWarning("Metaforge rate limit reached").pipe(
+      Effect.annotateLogs({ pausedMs: pausedUntil - now }),
+    );
+  });
+
+  const fetchWithin = Effect.fn("ArcData.source")(
     function* <A, I>(
       query: ResourceQuery,
       schema: Schema.Codec<A, I>,
-      path = canonicalRequest(query),
+      path: string,
+      _timeoutMs: number,
     ) {
+      if ((yield* Clock.currentTimeMillis) < pausedUntil)
+        return yield* new DataUnavailable({
+          resource: query.resource,
+          reason: "source",
+        });
+
       const response = yield* client.get(path);
+
+      if (response.status === 429)
+        yield* pause(response.headers["retry-after"]);
+
+      yield* HttpClientResponse.filterStatusOk(response);
 
       const bytes = yield* response.stream.pipe(
         Stream.limitBytes<SourceBodyError, never>(policy.maxBodyBytes, () =>
@@ -123,16 +178,19 @@ export const makeSource = Effect.fnUntraced(function* (
         ),
       );
     },
-    (effect, query) =>
+    (effect, query, _schema, _path, timeoutMs) =>
       effect.pipe(
         Effect.scoped,
-        Effect.timeout(policy.sourceTimeoutMs),
+        Effect.timeout(timeoutMs),
         Effect.mapError(
           () =>
             new DataUnavailable({ resource: query.resource, reason: "source" }),
         ),
       ),
   );
+
+  const fetch = <A, I>(query: ResourceQuery, schema: Schema.Codec<A, I>) =>
+    fetchWithin(query, schema, canonicalRequest(query), policy.sourceTimeoutMs);
 
   const fetchCatalog = Effect.fn("ArcData.catalog")(
     function* (resource: "items-catalog" | "arcs-catalog") {
@@ -156,10 +214,11 @@ export const makeSource = Effect.fnUntraced(function* (
       let totalPages = 1;
 
       for (let page = 1; page <= totalPages; page++) {
-        const result = yield* fetch(
+        const result = yield* fetchWithin(
           query,
           Page,
-          `/${endpoint}?limit=100&page=${page}`,
+          `/${endpoint}?limit=${catalogPageSize[endpoint]}&page=${page}`,
+          policy.catalogTimeoutMs,
         );
 
         if (page === 1) {

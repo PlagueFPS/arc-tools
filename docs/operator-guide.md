@@ -269,6 +269,8 @@ A Tenant retains at most 1,024 work records and allows eight active computations
 
 The shared send policy allows at most 20 messages in 30 seconds and one per channel per second. The account also retains at most 64 send attempts until 30 seconds after their deadlines, which leaves room for that rate. Multipart results consume an attempt per part, up to eight parts. Ambiguous sends stop remaining parts and are not replayed under a new identity. These are quiet-launch capacity limits, not a throughput promise.
 
+Metaforge allows 20 requests a minute without a key. Set `METAFORGE_API_KEY` as a secret to use that key's own allowance. When Metaforge answers 429, the cache pauses every request for the time in `Retry-After`, up to an hour.
+
 Metadata is fresh for 24 hours and validated fallback lasts at most seven days after its last success. Event schedules expire at 60 seconds without stale fallback. Failed refreshes retain a bounded cooldown. No cache warmer or cache alarm runs.
 
 [Current verification evidence](verification/README.md) separates controlled-provider results from live-provider authorization, Discord client privacy and timing, onboarding-token-expiry survival, CI/release configuration, and launch cost. Measure subscribed chat ingress, object requests, external-I/O duration, writes, and credential alarms before making a cost claim.
