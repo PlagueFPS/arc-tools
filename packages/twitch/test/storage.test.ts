@@ -523,6 +523,102 @@ test(
 );
 
 test(
+  "finished sign-ins move from the enrollment table to their own records",
+  Effect.gen(function* () {
+    const memory = yield* keyedStorage();
+    const [pending] = populated().enrollments;
+
+    if (!pending) return yield* Effect.die("Missing enrollment");
+
+    const member = {
+      ...pending,
+      session: Str.repeat(64)("c"),
+      phase: { kind: "member", broadcasterId: "400" },
+    };
+
+    const failed = {
+      ...pending,
+      session: Str.repeat(64)("d"),
+      phase: { kind: "failed", reason: "denied" },
+    };
+
+    memory.restore(populated());
+    memory.values.set("account:enrollments:v1", [pending, member, failed]);
+    const store = yield* open(memory.storage);
+    yield* store.update(() => undefined);
+    expect(memory.values.get("account:enrollments:v1")).toEqual([pending]);
+
+    for (const entry of [member, failed])
+      expect(memory.values.get(`account:session:v1/${entry.session}`)).toEqual(
+        entry,
+      );
+    const reopened = yield* open(memory.storage);
+    expect((yield* reopened.read).enrollments).toEqual(
+      (yield* store.read).enrollments,
+    );
+
+    yield* reopened.update((state) => {
+      state.enrollments = [];
+    });
+    expect(
+      Arr.filter([...memory.values.keys()], (key) =>
+        Str.startsWith("account:session:")(key),
+      ),
+    ).toEqual([]);
+  }),
+);
+
+test(
+  "thousands of channels with a browser session each are stored and read back",
+  Effect.gen(function* () {
+    const memory = yield* keyedStorage();
+    memory.restore(populated());
+    const store = yield* open(memory.storage);
+    const [entry] = populated().enrollments;
+
+    if (!entry) return yield* Effect.die("Missing enrollment");
+
+    const ids = Arr.makeBy(5_000, (index) =>
+      BroadcasterId.make(String(9_000_000_000 + index)),
+    );
+
+    yield* store.update((state) => {
+      state.publicMembers = Arr.map(ids, (id) => ({
+        id,
+        login: `channel_${id}`,
+        revocationGeneration: 0,
+        cleanupAfter: null,
+      }));
+      state.enrollments = Arr.map(ids, (id) => ({
+        ...entry,
+        session: EnrollmentSession.make(id.padStart(64, "0")),
+        phase: { kind: "member", broadcasterId: id },
+      }));
+
+      for (const id of ids) state.grants[id] = ["channel:bot"];
+    });
+
+    const saved = yield* store.read;
+    const reopened = yield* open(memory.storage);
+    const loaded = yield* reopened.read;
+    expect(loaded.publicMembers).toEqual(saved.publicMembers);
+    expect(loaded.grants).toEqual(saved.grants);
+    expect(loaded.enrollments).toHaveLength(ids.length);
+
+    const last = ids.at(-1);
+
+    if (!last) return yield* Effect.die("Missing channel");
+    memory.traces.length = 0;
+    yield* reopened.update((state) => {
+      delete state.grants[last];
+    });
+    expect(memory.traces).toEqual([
+      { operation: "delete", key: `account:grant:v1/${last}` },
+    ]);
+  }),
+);
+
+test(
   "a left session moves from the enrollment table to its own record",
   Effect.gen(function* () {
     const memory = yield* keyedStorage();

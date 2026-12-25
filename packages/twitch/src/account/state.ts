@@ -24,13 +24,11 @@ import {
 import { BroadcasterId } from "../schemas.js";
 import type { AccountIdentity } from "./config.js";
 
-const maxChannels = 32;
-
 /**
  * Sign-ins that can wait at once. Website lets one visitor start five a minute
  * and each waits ten minutes, so no single visitor can fill these.
  */
-const maxEnrollmentIntents = 64;
+const maxEnrollmentIntents = 150;
 
 const Identity = Schema.Struct({ login: bounded(25), id: bounded(64) });
 
@@ -172,9 +170,7 @@ export const AccountState = Schema.Struct({
   channels: Schema.Array(
     Schema.Struct({ login: bounded(25), id: BroadcasterId }),
   ),
-  publicMembers: Schema.Array(PublicMember).check(
-    Schema.isMaxLength(maxChannels),
-  ),
+  publicMembers: Schema.Array(PublicMember),
   enrollments: Schema.Array(Enrollment),
   repair: Repair,
   lifecycle: Schema.Record(Schema.String, Lifecycle).pipe(
@@ -422,9 +418,13 @@ export class AccountStore extends Context.Service<AccountStore, Store>()(
 ) {}
 
 export const policy = {
-  maxChannels,
-  maxOAuth: maxChannels + 1,
+  /** Logins in the configuration. With the sender they fit one Twitch user request. */
+  maxConfigured: 99,
+  /** An authorization for every configured channel and the sender. */
+  maxOAuth: 100,
   maxEnrollmentIntents,
+  /** Failed sign-ins kept so their browser can still read why. */
+  maxEnrollmentFailures: 100,
   enrollmentSessionMs: 86_400_000,
   recoveryMs: [60_000, 300_000, 900_000],
   sweepMs: 900_000,
@@ -594,6 +594,17 @@ export function reserveAt(
     state.apiBlockedUntil,
   );
 }
+
+/** Whether `desiredChannels` holds this channel, without building the list. */
+export const isDesired = (
+  state: Pick<AccountState, "channels" | "publicMembers" | "lifecycle">,
+  senderKind: AccountIdentity["senderKind"],
+  id: string,
+) =>
+  state.lifecycle[id]?.kind !== "removed" &&
+  (Arr.some(state.channels, (channel) => channel.id === id) ||
+    (senderKind === "bot" &&
+      Arr.some(state.publicMembers, (member) => member.id === id)));
 
 export function desiredChannels(
   state: Pick<AccountState, "channels" | "publicMembers" | "lifecycle">,

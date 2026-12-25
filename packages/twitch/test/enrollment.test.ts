@@ -117,6 +117,9 @@ const restoreLegacyCleanupRecords = (
   )(h.memory.values.get("account:shared:v1"));
 
   h.memory.values.set("account:shared:v1", shared);
+
+  for (const { session } of sessions)
+    h.memory.values.delete(`account:session:v1/${session}`);
   h.memory.values.set("account:enrollments:v1", sessions);
 };
 
@@ -502,17 +505,9 @@ test(
 );
 
 test(
-  "intent capacity is reclaimed by TTL and browser rotation; channel capacity is admitted atomically",
+  "intent capacity is reclaimed by TTL and browser rotation, and concurrent sign-ins both join",
   Effect.gen(function* () {
-    const identity = {
-      ...bot,
-      channelLogins: Array.from(
-        { length: 31 },
-        (_, i) => `fixture_channel_${i}`,
-      ),
-    };
-
-    const h = yield* harness(identity);
+    const h = yield* harness(bot);
     yield* Effect.gen(function* () {
       yield* h.authorize();
 
@@ -558,26 +553,11 @@ test(
       expect(h.control.usersTokens.length).toBe(users + 2);
       yield* Deferred.succeed(h.control.usersGate, undefined);
       const outcomes = [yield* Fiber.join(a), yield* Fiber.join(b)];
-      expect(Arr.filter(outcomes, Result.isSuccess).length).toBe(1);
+      expect(Arr.filter(outcomes, Result.isSuccess).length).toBe(2);
       expect(
-        Arr.flatMap(outcomes, (result) =>
-          Result.isFailure(result) ? [result.failure.code] : [],
-        ),
-      ).toEqual(["capacity"]);
-      expect(desiredChannels(snapshot(h), bot.senderKind).length).toBe(32);
-      expect(snapshot(h).publicMembers.length).toBe(1);
-      const member = snapshot(h).publicMembers[0];
-
-      if (!member) return yield* Effect.die("Missing admitted public member");
+        Arr.map(snapshot(h).publicMembers, (member) => member.login),
+      ).toEqual(["public_a", "public_b"]);
       h.control.usersGate = null;
-      const reauth = yield* enrollmentInput();
-      yield* h.enrollment.begin(reauth);
-      publicGrant(h, member.login, member.id);
-      yield* h.enrollment.complete({
-        ...reauth,
-        outcome: { kind: "accepted", code: "reauth" },
-      });
-      expect(desiredChannels(snapshot(h), bot.senderKind).length).toBe(32);
       h.time(initial + policy.oauthMs);
       yield* h.enrollment.begin(yield* enrollmentInput());
       expect(
@@ -1471,45 +1451,37 @@ test(
 );
 
 test(
-  "setup reports capacity for expanded or replaced configuration without dropping stored membership",
+  "configured and public channels together grow past the old limit of 32",
   Effect.gen(function* () {
-    for (const channelLogins of [
-      [...bot.channelLogins, "expanded"],
-      ["replacement_a", "replacement_b", "replacement_c"],
-    ]) {
-      const h = yield* harness(bot);
-      yield* Effect.gen(function* () {
-        yield* h.authorize();
+    const h = yield* harness(bot);
+    yield* Effect.gen(function* () {
+      yield* h.authorize();
 
-        for (let i = 0; i < 30; i++) {
-          const input = yield* enrollmentInput();
-          yield* h.enrollment.begin(input);
-          publicGrant(h, `public_${i}`, String(800 + i));
-          yield* h.enrollment.complete({
+      for (let i = 0; i < 40; i++) {
+        const input = yield* enrollmentInput();
+        yield* h.enrollment.begin(input);
+        publicGrant(h, `public_${i}`, String(800 + i));
+        expect(
+          (yield* h.enrollment.complete({
             ...input,
-            outcome: { kind: "accepted", code: "capacity" },
-          });
-        }
+            outcome: { kind: "accepted", code: "public-code" },
+          })).kind,
+        ).not.toBe("failed");
+      }
 
-        const before = snapshot(h);
-        expect(desiredChannels(before, bot.senderKind).length).toBe(32);
+      const before = snapshot(h);
+      expect(desiredChannels(before, bot.senderKind).length).toBe(42);
 
-        const changed = yield* h.construct("revision-one", "fixture-binding", {
-          ...bot,
-          channelLogins,
-        });
+      const grown = yield* h.construct("revision-one", "fixture-binding", {
+        ...bot,
+        channelLogins: [...bot.channelLogins, "expanded"],
+      });
 
-        const result = yield* changed.service
-          .setup("operator-digest")
-          .pipe(Effect.flip);
-
-        expect(result.code).toBe("capacity");
-        expect(snapshot(h).channels).toEqual(before.channels);
-        expect(snapshot(h).publicMembers).toEqual(before.publicMembers);
-        expect(snapshot(h).grants).toEqual(before.grants);
-        expect(snapshot(h).setupLease).toBeNull();
-      }).pipe(Effect.provideService(Clock.Clock, h.clock));
-    }
+      yield* grown.service.setup("operator-digest");
+      expect(desiredChannels(snapshot(h), bot.senderKind).length).toBe(43);
+      expect(snapshot(h).publicMembers).toEqual(before.publicMembers);
+      expect((yield* grown.service.status).channels).toHaveLength(43);
+    }).pipe(Effect.provideService(Clock.Clock, h.clock));
   }),
 );
 

@@ -41,7 +41,7 @@ export const setupOperation = (
     operator: string,
   ): Effect.fn.Return<SetupResult, AccountError> {
     if (
-      config.identity.channelLogins.length > policy.maxChannels ||
+      config.identity.channelLogins.length > policy.maxConfigured ||
       !Schema.is(CallbackUrl)(config.callback) ||
       !Schema.is(OAuthRedirectUrl)(config.redirect)
     )
@@ -117,19 +117,7 @@ export const setupOperation = (
       const resolvedAt = yield* Clock.currentTimeMillis;
 
       const accepted = yield* store.update((state) => {
-        if (!ownsSetup(state, owner, generation, resolvedAt)) return "stale";
-
-        if (
-          desiredChannels(
-            {
-              channels: resolved,
-              publicMembers: state.publicMembers,
-              lifecycle: state.lifecycle,
-            },
-            config.identity.senderKind,
-          ).length > policy.maxChannels
-        )
-          return "capacity";
+        if (!ownsSetup(state, owner, generation, resolvedAt)) return false;
         state.sender = sender;
         state.channels = Arr.filter(
           resolved,
@@ -153,11 +141,10 @@ export const setupOperation = (
               create: null,
             };
 
-        return "accepted";
+        return true;
       });
 
-      if (accepted !== "accepted")
-        return yield* new AccountError({ code: accepted });
+      if (!accepted) return yield* new AccountError({ code: "stale" });
       const authorizations: SetupResult["authorizations"][number][] = [];
       const states: AccountState["oauth"][number][] = [];
 

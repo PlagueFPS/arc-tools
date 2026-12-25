@@ -6,6 +6,7 @@ import { Dispatch } from "@arctools/twitch/server";
 import {
   senderScopes,
   AccountState,
+  policy,
   nextAlarm,
 } from "@arctools/twitch/testing";
 import type { SendResult } from "@arctools/twitch/testing";
@@ -279,12 +280,12 @@ test(
 );
 
 test(
-  "32 channels and a distinct sender allocate all links atomically across repeats and expiry",
+  "a full configured set and a distinct sender allocate all links atomically across repeats and expiry",
   Effect.gen(function* () {
     const identity = {
       ...fixtureConfig,
       channelLogins: Array.from(
-        { length: 32 },
+        { length: policy.maxConfigured },
         (_, i) => `fixture_channel_${i}`,
       ),
     } satisfies AccountIdentity;
@@ -293,17 +294,17 @@ test(
     yield* Effect.gen(function* () {
       for (let repeat = 0; repeat < 4; repeat++) {
         const setup = yield* h.account.setup("operator-digest");
-        expect(setup.authorizations.length).toBe(33);
+        expect(setup.authorizations.length).toBe(policy.maxOAuth);
         expect(
           Arr.dedupe(Arr.map(setup.authorizations, (auth) => auth.login))
             .length,
-        ).toBe(33);
+        ).toBe(policy.maxOAuth);
 
         const persisted = yield* Schema.decodeEffect(AccountState)(
           h.snapshot(),
         );
 
-        expect(persisted.oauth.length).toBe(33);
+        expect(persisted.oauth.length).toBe(policy.maxOAuth);
         expect(
           Arr.every(
             persisted.oauth,
@@ -321,14 +322,14 @@ test(
       expect(
         (yield* recovered.service.setup("operator-digest")).authorizations
           .length,
-      ).toBe(33);
+      ).toBe(policy.maxOAuth);
       expect(
         (yield* Schema.decodeEffect(AccountState)(h.snapshot())).oauth.length,
-      ).toBe(33);
+      ).toBe(policy.maxOAuth);
       expect((yield* h.authorize(recovered.service)).status.setup).toBe(
         "ready",
       );
-      expect(h.control.remote.length).toBe(32);
+      expect(h.control.remote.length).toBe(policy.maxConfigured);
       expect(
         (yield* Schema.decodeEffect(AccountState)(h.snapshot())).oauth.length,
       ).toBe(0);

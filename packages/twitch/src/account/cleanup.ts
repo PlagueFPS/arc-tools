@@ -1,5 +1,5 @@
 import { randomUUID as secureRandomUUID } from "@arctools/utils/http";
-import { Clock, Effect, Array as Arr, Option, Record as Rec } from "effect";
+import { Clock, Effect, Array as Arr, Record as Rec } from "effect";
 
 import type { Subscription } from "../provider.js";
 import {
@@ -10,7 +10,7 @@ import {
 } from "./channels.js";
 import type { AccountContext } from "./context.js";
 import type { AppCredentials } from "./credentials.js";
-import { policy } from "./state.js";
+import { type AccountState, policy } from "./state.js";
 
 /**
  * Deletes subscriptions the account no longer wants. Each deletion is recorded as
@@ -24,6 +24,16 @@ export const subscriptionCleanup = (
 ) => {
   const { current, matchesTarget, revokeSubscription } = rules;
   const { gated, gatedChannels } = gates;
+
+  /** Whether a channel still relies on this subscription. */
+  const isWanted = (state: Readonly<AccountState>, id: string) =>
+    Arr.some(
+      Rec.values(state.subscriptions),
+      (record) =>
+        record.id === id &&
+        liveSubscription(record.status) &&
+        matchesTarget(state, record),
+    );
 
   const deleteObligation = Effect.fnUntraced(function* (
     token: string,
@@ -40,15 +50,7 @@ export const subscriptionCleanup = (
         !entry ||
         entry.deleteDue === null ||
         state.apiBlockedUntil > now ||
-        Arr.some(
-          Rec.values(state.subscriptions),
-          (record) =>
-            !!(
-              record.id === id &&
-              liveSubscription(record.status) &&
-              matchesTarget(state, record)
-            ),
-        )
+        isWanted(state, id)
       )
         return null;
       state.revoked[id] = { ...entry, deleteClaim: owner };
@@ -117,6 +119,10 @@ export const subscriptionCleanup = (
   ) {
     const clock = yield* Clock.Clock;
 
+    const reports = new Map(
+      Arr.map(remote, (subscription) => [subscription.id, subscription]),
+    );
+
     yield* gatedChannels(
       snapshot.channels,
       store.update((state) => {
@@ -134,16 +140,13 @@ export const subscriptionCleanup = (
           if (!matchesTarget(state, record) || !liveSubscription(record.status))
             continue;
 
-          const reported = Arr.findFirst(
-            remote,
-            (subscription) => subscription.id === record.id,
-          );
+          const reported = reports.get(record.id);
 
-          if (Option.isNone(reported)) recover(state, id, now);
-          else if (!liveSubscription(reported.value.status))
+          if (!reported) recover(state, id, now);
+          else if (!liveSubscription(reported.status))
             revokeSubscription(
               state,
-              { ...record, status: reported.value.status },
+              { ...record, status: reported.status },
               now,
             );
         }
@@ -256,6 +259,9 @@ export const subscriptionCleanup = (
           record.transport.callback !== config.callback
         )
           continue;
+
+        // Most channels are healthy, so they are not worth a step of their own.
+        if (isWanted(yield* store.read, record.id)) continue;
         yield* gated(
           id,
           Effect.gen(function* () {
@@ -279,18 +285,7 @@ export const subscriptionCleanup = (
               )
                 return false;
 
-              if (
-                Arr.some(
-                  Rec.values(state.subscriptions),
-                  (local) =>
-                    !!(
-                      local.id === record.id &&
-                      liveSubscription(local.status) &&
-                      matchesTarget(state, local)
-                    ),
-                )
-              )
-                return false;
+              if (isWanted(state, record.id)) return false;
               retireId(state, record.id, now);
 
               return true;
