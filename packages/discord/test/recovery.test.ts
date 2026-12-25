@@ -365,6 +365,80 @@ test(
   }).pipe(Effect.provide(TestClock.layer())),
 );
 
+/** `/health` as the previous release still answers it. */
+const previousRelease = {
+  kind: "http",
+  status: 200,
+  body: '{"status":"ready","stage":"staging","revision":"commit-zero","manifestHash":"previous"}',
+} satisfies Reply;
+
+const currentRelease = Effect.map(
+  manifestHash,
+  (hash) =>
+    ({
+      kind: "http",
+      status: 200,
+      body: `{"status":"ready","stage":"staging","revision":"commit-one","manifestHash":"${hash}"}`,
+    }) satisfies Reply,
+);
+
+for (const phase of ["before", "after"] as const)
+  test(
+    `waiting rides out the previous release still answering ${phase} the commands are read`,
+    Effect.gen(function* () {
+      const f = yield* fixture();
+
+      if (phase === "after") f.replies.health.push(yield* currentRelease);
+      f.replies.health.push(previousRelease, previousRelease);
+
+      expect(
+        yield* f.finish(syncCommands(f.release, { wait: true })),
+      ).toMatchObject({ changed: false, drift: false });
+      expect(
+        Arr.map(f.requests, ({ path, time }) => [path === "/health", time]),
+      ).toEqual(
+        phase === "before"
+          ? [
+              [true, 0],
+              [true, 1000],
+              [true, 2000],
+              [false, 2000],
+              [true, 2000],
+            ]
+          : [
+              [true, 0],
+              [false, 0],
+              [true, 0],
+              [true, 1000],
+              [true, 2000],
+            ],
+      );
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+test(
+  "waiting gives up on a release that never appears without changing commands",
+  Effect.gen(function* () {
+    const f = yield* fixture();
+    f.control.remote = [];
+    f.control.revision = "commit-newer";
+
+    const error = yield* f.finish(
+      syncCommands(f.release, { wait: true }).pipe(Effect.flip),
+    );
+
+    expect(syncDiagnostic(error)).toMatchObject({
+      code: "stale-release",
+      phase: "before",
+      status: 200,
+    });
+    expect(Arr.map(f.requests, ({ path }) => path)).toEqual(
+      Arr.makeBy(16, () => "/health"),
+    );
+    expect(f.control.writes).toBe(0);
+  }).pipe(Effect.provide(TestClock.layer())),
+);
+
 test(
   "a readback transport failure reconciles the committed manifest without a second PUT",
   Effect.gen(function* () {
