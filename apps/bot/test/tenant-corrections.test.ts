@@ -24,6 +24,7 @@ import {
   discordResponse,
   friendlyFailure,
 } from "../src/presentation.js";
+import { tenantPolicy } from "../src/tenant/state.js";
 import {
   fixture as accountFixture,
   observation,
@@ -111,7 +112,7 @@ test(
       >
     > = [];
 
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < tenantPolicy.active.discord; i++) {
       const entered = yield* Deferred.make<void>();
 
       const tenant = yield* f.construct("first", {
