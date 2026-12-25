@@ -1,9 +1,10 @@
 import type { ArcData } from "@arctools/arc-data";
 import type { Effect } from "effect";
 
-import type { CommandName } from "./catalog.js";
+import type { CommandName, TwitchOnlyCommandName } from "./catalog.js";
 import { activeHandler } from "./handlers/active.js";
 import { buyHandler } from "./handlers/buy.js";
+import { commandsHandler, type CommandsPage } from "./handlers/commands.js";
 import { craftHandler } from "./handlers/craft.js";
 import { eventHandler } from "./handlers/event.js";
 import { findHandler } from "./handlers/find.js";
@@ -16,7 +17,7 @@ import type { CommandError } from "./lib/command-error.js";
 
 export type CommandHandler = (
   input: string,
-) => Effect.Effect<string, CommandError, ArcData>;
+) => Effect.Effect<string, CommandError, ArcData | CommandsPage>;
 
 export const commandHandlers = {
   buy: buyHandler,
@@ -29,4 +30,5 @@ export const commandHandlers = {
   event: eventHandler,
   upcoming: upcomingHandler,
   active: activeHandler,
-} satisfies Record<CommandName, CommandHandler>;
+  commands: commandsHandler,
+} satisfies Record<CommandName | TwitchOnlyCommandName, CommandHandler>;

@@ -98,6 +98,7 @@ const fixture = Effect.fnUntraced(function* (worker: number) {
 
   const tenant = yield* makeTenant({
     activation: "clock-contract",
+    websiteOrigin: "https://website.invalid",
     launch: (effect) =>
       Effect.sync(() => {
         f.launches.push(

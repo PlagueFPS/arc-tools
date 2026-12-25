@@ -489,6 +489,9 @@ describe("signed HttpApi ingress", () => {
         expect(parseTwitchCommand(`!sell ${Str.repeat(257)("x")}`)).toEqual(
           Option.none(),
         );
+        expect(parseTwitchCommand("!commands")).toEqual(
+          Option.some({ command: "commands", input: "" }),
+        );
         expect(parseTwitchCommand("!recycleto  heavy gun parts")).toEqual(
           Option.some({
             command: "recycleto",

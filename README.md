@@ -14,8 +14,9 @@ ARC Raiders commands for Twitch chat and Discord guild slash commands. One Alche
 | event     | `!event <event or map>` | Matching event information.                 |
 | upcoming  | `!upcoming`             | Events within the next two hours.           |
 | active    | `!active`               | Active events.                              |
+| commands  | `!commands`             | Link to the website's command list.         |
 
-Discord exposes the same ten commands as `/loot`, `/buy`, and the other registry names. Guild slash successes are public. Errors are private initial responses. There is no unconditional deferral or later interaction-token POST.
+Discord exposes every command except `!commands` as `/loot`, `/buy`, and the other registry names. Guild slash successes are public. Errors are private initial responses. There is no unconditional deferral or later interaction-token POST.
 
 Use Bun **1.5.0**. Alchemy **2.0.0-beta.88**, Effect **4.2.2**, and the Cloudflare worker types are pinned in the manifests and lockfile.
 

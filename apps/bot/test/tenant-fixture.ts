@@ -177,6 +177,7 @@ export const tenantFixture = Effect.fnUntraced(function* () {
       Effect.provide(
         tenantServiceLayer({
           activation,
+          websiteOrigin: "https://website.invalid",
           launch: (effect) =>
             Effect.sync(() => {
               launches.push(effect);

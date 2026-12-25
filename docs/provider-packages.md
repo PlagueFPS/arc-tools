@@ -17,7 +17,7 @@ sell?.example.discord;
 
 The examples are `!sell sensors` and `/sell item:sensors`. Discord includes its named slash option. Examples contain usage only. They do not run commands or include example replies.
 
-The catalog is the source for recognized command names and Discord registration metadata. `@arctools/commands/schemas` supplies runtime validation. The package root supplies execution. The handler map must cover every catalog command and cannot add an unlisted command.
+The catalog is the source for recognized command names and Discord registration metadata. `twitchOnlyCommands` names the commands that only Twitch chat recognizes, which Discord does not register and the website does not list. `@arctools/commands/schemas` supplies runtime validation. The package root supplies execution. The handler map must cover every catalog and Twitch-only command and cannot add an unlisted command.
 
 ## Discord installation and publication
 
